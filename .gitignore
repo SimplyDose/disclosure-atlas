@@ -30,3 +30,7 @@ scratch_small/
 
 # Private working notes — never publish
 notes/
+
+# Screen outputs and downloaded SEC data sets stay local
+screens/output/
+screens/cache/
