@@ -18,6 +18,9 @@ not the product or research scope.
 - No new ingestion, live SEC calls or fabricated data. Use existing derived assets
   with attribution. Financial screens and enforcement history are research context,
   never a fraud conclusion or enforcement prediction.
+- Exception approved by the owner on 2026-11-29: `screens/` holds two add-on scripts that
+  make live SEC requests. They sit outside the paper, the app and the evaluation, and the
+  rule above still applies everywhere else.
 - Keep credentials local and out of frontend/source history. Escalate schema changes,
   spending, privacy, destructive operations, design-system deviations and scope forks.
 - Preserve [docs/DATA_MODEL.md](docs/DATA_MODEL.md),
