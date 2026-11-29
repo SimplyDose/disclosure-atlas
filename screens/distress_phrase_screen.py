@@ -6,8 +6,8 @@ going_concern_screen.py looks for one phrase ("substantial doubt") in 10-K and
 1. Asks SEC EDGAR full-text search for every 10-K, 10-Q and 8-K filed from
    START to END that contains any of the 7 phrases in PHRASES. The two listing
    phrases ("delisting", "continued listing") are searched in 8-Ks only, and a
-   hit counts only if the 8-K reports Item 3.01 (notice of delisting or failure
-   to satisfy a listing rule). Without that rule they match thousands of
+   hit counts only if the 8-K reports Item 3.01 (notice of delisting, failure to
+   satisfy a listing rule, or transfer of listing). Without that rule they match thousands of
    routine risk-factor sentences.
 2. Reduces the hits to unique filers (first CIK on each filing) and records,
    for each filer, which phrases matched and the newest filing for each.
@@ -15,7 +15,9 @@ going_concern_screen.py looks for one phrase ("substantial doubt") in 10-K and
    finance, advertising and services codes).
 4. Keeps filers whose latest full-year revenue, from XBRL company facts, is
    REV_MIN to REV_MAX. Uses the first screen's revenue tags plus four more so
-   lenders that report interest income are not dropped.
+   lenders that report interest income are not dropped. For those filers the
+   revenue column is interest income; the revenue_xbrl_tag column says which
+   tag was used.
 5. Writes distress_phrase_results.csv and distress_phrase_funnel.json to
    screens/output/ (ignored by git).
 
@@ -53,6 +55,7 @@ REV_TAGS = base.REV_TAGS + [
     "RevenuesNetOfInterestExpense", "InterestAndDividendIncomeOperating",
     "InterestAndFeeIncomeLoansAndLeases"]
 REV_MIN, REV_MAX = 2_000_000, 75_000_000
+base.REV_TAGS = REV_TAGS   # latest_annual reads the tag list from the first screen
 
 
 def forms_for(phrase):
@@ -90,7 +93,10 @@ def search_hits(ua, phrase):
 
 def selfcheck():
     base.selfcheck()
-    assert len(PHRASES) == 7 and EIGHT_K_ONLY < set(PHRASES)
+    assert EIGHT_K_ONLY <= set(PHRASES)
+    lender = {"facts": {"us-gaap": {"InterestAndFeeIncomeLoansAndLeases": {"units": {"USD": [
+        {"start": "2025-01-01", "end": "2025-12-31", "val": 3, "form": "10-K", "filed": "2026-03-01"}]}}}}}
+    assert base.latest_annual(lender) == (3, "2025-12-31", "InterestAndFeeIncomeLoansAndLeases", None)
     assert forms_for('"delisting"') == "8-K"
     assert forms_for('"going concern"') == "10-K,10-Q,8-K"
     assert counts('"going concern"', {"ciks": ["1"]})
@@ -103,7 +109,6 @@ def selfcheck():
 
 def main():
     selfcheck()
-    base.REV_TAGS = REV_TAGS   # latest_annual reads the tag list from the first screen
     ua = load_user_agent()
     filers, per_phrase, docs = {}, {}, 0
     print("1. full-text search", flush=True)

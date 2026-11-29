@@ -1,7 +1,7 @@
 # Screens
 
 Three small add-ons to Disclosure Atlas. They use the same source, SEC EDGAR, to find
-companies instead of studying language. Both are plain Python with nothing to install.
+companies instead of studying language. All are plain Python with nothing to install.
 
 They are separate from the paper, the app and the evaluation. Unlike the rest of this
 repository they make live requests to SEC.gov, so each needs `SEC_USER_AGENT` set in the
@@ -44,6 +44,6 @@ The full list of limits is at the top of each script.
 
 ## Last recorded run
 
-`distress_phrase_screen.py`, run on 2026-11-29 for 2026-06-01 to 2026-11-28: 13,504 matching
-documents, 3,341 unique filers, 565 after the industry filter, 115 after the revenue filter.
+`distress_phrase_screen.py`, run on 2026-11-29 for 2026-06-01 to 2026-11-28: 13,504 search hits
+summed over the 7 phrases (before the Item 3.01 rule), 3,341 unique filers, 565 after the industry filter, 115 after the revenue filter.
 Counts move as new filings arrive.
