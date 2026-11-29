@@ -14,23 +14,28 @@ What it does, in order:
    D/A): filing dates, amount sold, industry group, state.
 3. Funnel:
    a. every primary issuer with a Form D or D/A in the window
-   b. drop pooled investment funds and industry groups that cannot hold a
-      software or financial-services company (KEEP_GROUPS)
+   b. drop issuers that marked themselves as pooled investment funds, and
+      industry groups that cannot hold a software or financial-services
+      company (KEEP_GROUPS). This is the issuer's own label: some funds and
+      partnerships that did not tick the fund box remain.
    c. keep issuers with at least one filing dated PEAK_START..PEAK_END that
       reports TOTALAMOUNTSOLD >= MIN_SOLD (the "raised at the peak" test)
-   d. keep issuers whose LAST Form D or D/A of any size is on or before
-      STALE_AFTER (the "nothing since" test)
+   d. keep issuers whose LAST Form D or D/A of any size, as primary issuer,
+      is on or before STALE_AFTER (the "nothing since" test)
    e. flag names that hit SCOPE_WORDS, and names on WATCH (a list you supply
       of brands and the legal names they file under)
-   f. check the survivors of d against EDGAR's quarterly filing index for the
-      quarters after the newest data set, so "nothing since" is current to
-      the last business day and not only to the last quarter end
-4. For every WATCH brand, also looks for investor vehicles named after it:
-   pooled funds, "series of" entities and any other issuer whose name carries
-   the brand somewhere other than the start, for example "Gaingels Example
-   Books LLC". Many venture-backed companies never
-   file a Form D themselves, but a syndicate that bought into the round does.
-   This is a name match and is reported as a lead, not as the company's filing.
+   f. check the survivors of d, and the WATCH rows, against EDGAR's quarterly
+      filing index for the quarters after the newest data set, so "nothing
+      since" is current to the last business day and not only to the last
+      quarter end. The index lists every filer on a Form D, not only the
+      primary issuer.
+4. For every WATCH brand, also lists other Form D filers that carry the brand
+   in their name: pooled funds, "series of" entities and any issuer with the
+   brand somewhere other than the start, for example "Syndicate Example Books
+   LLC". Many venture-backed companies never file a Form D themselves, but a
+   syndicate vehicle that bought into the round does. This is a name match
+   and a lead to check by hand. It also catches unrelated companies and funds
+   that share a word with the brand.
 5. Writes formd_plateau.csv (everything that passes d), formd_watchlist.csv
    (every WATCH brand, pass or fail, with the reason) and formd_funnel.json
    to screens/output/ (ignored by git).
@@ -48,9 +53,10 @@ Limits (read these before trusting a row):
 - Amounts are what the issuer typed. D/A filings restate running totals.
 - The newest data set ends at a quarter end. Step f covers the gap with the
   filing index, which lists who filed a Form D but not how much was sold.
-- An investor vehicle's amount is that vehicle's stake, not the size of the
-  round, so a vehicle match never counts toward the $10M test. A short or
-  common brand name will match unrelated funds; read the names.
+- A vehicle's amount is that vehicle's stake, not the size of the round, so
+  a name match never counts toward the $10M test and the "nothing since" test
+  is not applied to the brand through it. A short or common brand name will
+  match unrelated funds and companies; read the names.
 
 Fair access: one request at a time, under 4.5 per second, with the declared
 User-Agent read at run time by going_concern_screen.load_user_agent(). Never
@@ -65,6 +71,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections import defaultdict
@@ -120,19 +127,27 @@ def watch_brand(name):
     return ""
 
 
-_vehicle_re = [None, 0]
+def whole(pattern):
+    """The pattern as a whole word or phrase anywhere in a name."""
+    return r"(?<!\w)(?:%s)(?!\w)" % pattern
+
+
+_any_brand = [None]
+
+
+def prepare_watch():
+    """Build the one-pass prefilter for vehicle_brand. Call after WATCH changes."""
+    pats = [p for ps in WATCH.values() for p in ps]
+    _any_brand[0] = re.compile("|".join(whole(p) for p in pats)) if pats else None
 
 
 def vehicle_brand(name):
-    """Brand named anywhere inside a fund or SPV name ("Gaingels Example Books LLC")."""
-    if _vehicle_re[1] != len(WATCH):   # rebuild the one-pass prefilter when WATCH changes
-        pats = [p for ps in WATCH.values() for p in ps]
-        _vehicle_re[:] = [re.compile(r"\b(?:%s)\b" % "|".join(pats)) if pats else None, len(WATCH)]
+    """Brand named anywhere inside another filer's name ("Syndicate Example Books LLC")."""
     n = name.lower()
-    if not _vehicle_re[0] or not _vehicle_re[0].search(n):
+    if not _any_brand[0] or not _any_brand[0].search(n):
         return ""
     for brand, pats in WATCH.items():
-        if any(re.search(r"\b(?:%s)\b" % p, n) for p in pats):
+        if any(re.search(whole(p), n) for p in pats):
             return brand
     return ""
 
@@ -165,12 +180,19 @@ def selfcheck():
     assert classify([(d(2021, 5, 1), 9_999_999)])[:2] == (False, True)
     assert classify([(d(2018, 5, 1), 50_000_000), (d(2023, 6, 30), 0)])[:2] == (False, True)
     assert parse_date("30-DEC-2021") == d(2021, 12, 30) and parse_date("2021-12-30") == d(2021, 12, 30)
-    WATCH["Example Books"] = [r"example books"]
+    saved = dict(WATCH)               # test on a clean list, then put the user's back
+    WATCH.clear()
+    WATCH.update({"Example Books": [r"example books"], "Dotted": [r"dotted inc\."]})
+    prepare_watch()
     assert watch_brand("Example Books, Inc.") == "Example Books" and watch_brand("An Example Books Co") == ""
-    assert vehicle_brand("Gaingels Example Books LLC") == "Example Books"
+    assert vehicle_brand("Syndicate Example Books LLC") == "Example Books"
     assert vehicle_brand("Example Bookstore Fund LP") == "" and vehicle_brand("Other Fund LP") == ""
-    del WATCH["Example Books"]
-    assert vehicle_brand("Gaingels Example Books LLC") == ""
+    assert vehicle_brand("SPV for Dotted Inc. LLC") == "Dotted"
+    WATCH.clear()
+    prepare_watch()
+    assert vehicle_brand("Syndicate Example Books LLC") == ""
+    WATCH.update(saved)
+    prepare_watch()
     idx = "CIK|Company Name|Form Type|Date Filed|Filename\n0000012|A|D|2026-10-09|x\n34|B|10-Q|2026-11-16|y\n56|C|D/A|2026-11-05|z"
     assert later_form_d_filers(idx) == ({"12", "56"}, "2026-11-05")
     assert SCOPE_WORDS.search("acme payroll inc") and not SCOPE_WORDS.search("taxi co")
@@ -248,7 +270,7 @@ def main(cache):
         info = issuers[cik]
         brand = next((b for b in map(watch_brand, info["names"]) if b), "")
         # a fund, a "series of" entity, or any issuer that carries the brand
-        # somewhere other than the start of its name ("Gaingels Example Books LLC")
+        # somewhere other than the start of its name ("Syndicate Example Books LLC")
         if not brand or any(f[5] for f in fl) or " series of " in info["name"].lower():
             vb = next((b for b in map(vehicle_brand, info["names"]) if b), "")
             if vb:
@@ -300,26 +322,37 @@ def main(cache):
         watch_rows.append({"brand_on_watchlist": b, "result": "no Form D found under the names tried"})
     for r in watch_rows:
         v = sorted(vehicles.get(r["brand_on_watchlist"], []))
-        r["investor_vehicles"] = len(v)
-        r["last_vehicle_form_d_date"] = v[-1][0] if v else ""
-        r["vehicle_names"] = "; ".join(f"{n} (CIK {c}, last {d}, ${s:,})" for d, n, c, s, _ in v)
+        r["other_filers_with_brand_in_name"] = len(v)
+        r["last_other_filer_form_d_date"] = v[-1][0] if v else ""
+        r["other_filer_names"] = "; ".join(
+            f"{n} (CIK {c}, {k} filing{'s' if k != 1 else ''}, last {d}, ${s:,})" for d, n, c, s, k in v)
         if v and r["brand_on_watchlist"] not in found:
-            r["result"] = (f"no Form D by the company; named in {len(v)} investor vehicle filer(s), "
-                           f"last {v[-1][0]} (name match, check by hand)")
+            r["result"] = (f"no Form D under the names tried; brand appears in {len(v)} other filer name(s), "
+                           f"last {v[-1][0]} (possible investor vehicle; name match, check by hand)")
+        elif v and v[-1][0] > STALE_AFTER and r["result"].startswith("PASS"):
+            r["result"] += f"; but another filer with the brand in its name filed {v[-1][0]} (check by hand)"
 
     # step f: who has filed a Form D since the newest data set
     y, qn = int(quarters[-1][:4]), int(quarters[-1][5])
+    now = (date.today().year, (date.today().month - 1) // 3 + 1)
     later, through = set(), ""
     while True:
         y, qn = (y, qn + 1) if qn < 4 else (y + 1, 1)
-        if (y, qn) > (date.today().year, (date.today().month - 1) // 3 + 1):
+        if (y, qn) > now:
             break
-        ciks, newest = later_form_d_filers(get_bytes(
-            f"https://www.sec.gov/Archives/edgar/full-index/{y}/QTR{qn}/master.idx", ua).decode("latin-1"))
+        try:
+            text = get_bytes(f"https://www.sec.gov/Archives/edgar/full-index/{y}/QTR{qn}/master.idx",
+                             ua).decode("latin-1")
+        except urllib.error.HTTPError as e:
+            if (y, qn) == now and e.code in (403, 404):
+                break                 # the current quarter's index is not published yet
+            raise
+        ciks, newest = later_form_d_filers(text)
         later |= ciks
         through = max(through, newest)
-    for r in stage_d:
-        r["form_d_after_data_sets"] = r["cik"] in later
+    for r in stage_d + watch_rows:
+        if r.get("cik"):
+            r["form_d_after_data_sets"] = r["cik"] in later
     funnel.update({
         "b_operating_company_in_kept_industry_groups": stage_b,
         "c_filing_of_10m_plus_dated_2019_to_2022": stage_c,
@@ -329,7 +362,7 @@ def main(cache):
         "f_of_d_with_no_form_d_in_edgar_index_since": sum(not r["form_d_after_data_sets"] for r in stage_d),
         "f_index_checked_through": through,
         "watchlist_brands": len(WATCH), "watchlist_brands_with_a_form_d": len(found),
-        "watchlist_brands_named_only_in_investor_vehicles":
+        "watchlist_brands_named_only_in_other_filers":
             sum(1 for b in set(WATCH) - found if vehicles.get(b)),
         "run_date": date.today().isoformat()})
 

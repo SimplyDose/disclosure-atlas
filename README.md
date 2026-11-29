@@ -82,8 +82,9 @@ Joshua Munger · University of Missouri, School of Accountancy
 ## Screens: finding companies in SEC filings
 
 Three small add-on scripts in [`screens/`](screens/) use the same SEC data to find
-companies instead of studying language: private companies whose funding has gone quiet
-(Form D filings) and small public companies whose reports show signs of strain. Start with
+companies instead of studying language: issuers that reported a large private raise in
+2019 to 2022 and have filed no Form D since, and small public companies whose reports
+contain certain phrases. Every row is a lead to read, not a conclusion. Start with
 [`screens/README.md`](screens/README.md), which lists what each one does and the counts
 from the last recorded runs.
 
