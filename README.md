@@ -79,6 +79,15 @@ Joshua Munger · University of Missouri, School of Accountancy
 | [`eval/`](eval/README.md) | Hand-calculated fixtures, formula checks and research evaluation |
 | [`docs/`](docs/) | Methods, data model, validation records and architecture |
 
+## Screens: finding companies in SEC filings
+
+Three small add-on scripts in [`screens/`](screens/) use the same SEC data to find
+companies instead of studying language: issuers that reported a large private raise in
+2019 to 2022 and have filed no Form D since, and small public companies whose reports
+contain certain phrases. Every row is a lead to read, not a conclusion. Start with
+[`screens/README.md`](screens/README.md), which lists what each one does and the counts
+from the last recorded runs.
+
 ## Run the application
 
 With **Node.js 24**, from the repository root:
