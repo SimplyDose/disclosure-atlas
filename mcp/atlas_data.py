@@ -58,7 +58,6 @@ class AtlasData:
         self.tickers = _load_json("tickers.json")        # cik -> ticker
         self.aaer = _load_json("aaer.json")              # cik -> [{aaer,date}]
         self.manifest = _load_json("manifest.json")
-        self.neighbors = _load_json("neighbors.json")    # list by node idx -> [[idx,cos],...]
 
         # Shipped int8 embeddings; row count and dimension follow the bundle manifest.
         meta_dim = int(self.manifest.get("embedding_dim", 384))
@@ -71,6 +70,7 @@ class AtlasData:
 
         # lazily-loaded / computed
         self._excerpts = None
+        self._neighbors = None
         self._embed_model = None
         self._changes = None
         self._duck = None
@@ -95,6 +95,15 @@ class AtlasData:
                 if self._excerpts is None:
                     self._excerpts = _load_json("excerpts.json")
         return self._excerpts
+
+    @property
+    def neighbors(self) -> list:
+        """List by node idx -> [[idx, cos], ...]."""
+        if self._neighbors is None:
+            with self._lock:
+                if self._neighbors is None:
+                    self._neighbors = _load_json("neighbors.json")
+        return self._neighbors
 
     @property
     def duck(self):
