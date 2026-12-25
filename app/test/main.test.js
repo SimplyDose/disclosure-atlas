@@ -59,3 +59,11 @@ test('a shared cohort link replaces the filters already set on the page', () => 
   assert.equal(engine.filter.enforcedOnly, false);
   $('resetBtn').click();
 });
+
+test('footnote-level exports carry the ticker the bundle has for a company', async () => {
+  down.clear();
+  const { headers, getRows } = win.__atlas.cohort;
+  const { rows } = await getRows();
+  const col = headers.indexOf('ticker');
+  assert.deepEqual(rows.map((r) => r[col]), ['', 'ONE', '']);
+});

@@ -153,7 +153,6 @@ export class Cohort {
       for (let i = 0; i < this.nodes.length; i++) { const n = this.nodes[i]; if (n.pfy == null) continue; const k = n.cik + "|" + n.pfy; let a = m.get(k); if (!a) { a = []; m.set(k, a); } a.push(i); }
       this._allByKey = m;
     }
-    if (!this._tickers) { try { this._tickers = await fetch("./data/tickers.json").then((r) => r.json()); } catch (e) { this._tickers = {}; } }
     await ensureScores();
   }
 
@@ -161,7 +160,7 @@ export class Cohort {
     if (t) t.textContent = "building panel…";
     try {
       await this._ensurePanelDeps();
-      const rows = buildPanel(this._cohortKeys(), this._allByKey, this.nodes, companyScores, this._tickers);
+      const rows = buildPanel(this._cohortKeys(), this._allByKey, this.nodes, companyScores);
       if (!rows.length) { if (t) t.textContent = "no company-years"; return; }
       const nCompanies = new Set(rows.map((r) => r.cik)).size;
       const nScored = rows.filter((r) => r.m != null).length;

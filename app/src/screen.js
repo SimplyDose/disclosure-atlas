@@ -220,10 +220,9 @@ export class Screen {
   _cohortKeys() { const s = new Set(); for (const i of this.idxs) { const n = this.nodes[i]; if (n.pfy != null) s.add(n.cik + "|" + n.pfy); } return [...s]; }
   async _ensureDeps() {
     if (!this._allByKey) { const m = new Map(); for (let i = 0; i < this.nodes.length; i++) { const n = this.nodes[i]; if (n.pfy == null) continue; const k = n.cik + "|" + n.pfy; let a = m.get(k); if (!a) { a = []; m.set(k, a); } a.push(i); } this._allByKey = m; }
-    if (!this._tickers) { try { this._tickers = await fetch("./data/tickers.json").then((r) => r.json()); } catch (e) { this._tickers = {}; } }
     await ensureScores();
   }
-  _buildRows() { this.rows = buildPanel(this._cohortKeys(), this._allByKey, this.nodes, companyScores, this._tickers); }
+  _buildRows() { this.rows = buildPanel(this._cohortKeys(), this._allByKey, this.nodes, companyScores); }
 
   _selMeasures() {
     return {

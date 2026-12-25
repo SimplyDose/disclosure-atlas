@@ -27,15 +27,17 @@ function canvasSupported(cv) { try { return !!(cv.getContext && cv.getContext("2
 
 async function boot() {
   const cv = $("cv");
-  let nodes, neighbors, findings, aaer, manifest;
+  let nodes, neighbors, findings, aaer, manifest, tickers;
   let excerpts = {};
   try {
     // Load render-critical data upfront; defer the large excerpts file (~50 MB) so the corpus map
     // paints fast. Excerpts are needed only when a finding opens / BM25 runs — lazy-loaded below.
-    [nodes, neighbors, findings, aaer, manifest] = await Promise.all([
+    [nodes, neighbors, findings, aaer, manifest, tickers] = await Promise.all([
       loadJSON("./data/nodes.json"), loadJSON("./data/neighbors.json"),
       loadJSON("./data/findings.json"), loadJSON("./data/aaer.json"), loadJSON("./data/manifest.json"),
+      loadJSON("./data/tickers.json"),
     ]);
+    for (const n of nodes) n.tk = tickers[n.cik] || "";   // nodes.json ships tickers blank
   } catch (e) {
     document.body.innerHTML = '<div style="color:#9AA7B6;font-family:monospace;padding:40px">Could not load the dataset. ' + e.message + "</div>";
     return;
