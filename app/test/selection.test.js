@@ -66,16 +66,23 @@ test('a reverse neighbor score is usable without inventing a forward rank', () =
   assert.deepEqual(e.result.neighbors, []);
 });
 
-test('a selection made before the neighbor lists arrive is applied once they do', () => {
+test('a selection made before the neighbor lists arrive shows as held and is applied once they do', () => {
   const e = engine(fixtureNodes, null, []);
+  let holds = 0, heldOnSelect;
+  e.onHold = () => { holds++; };
+  e.onSelect = (f) => { e.result = f; heldOnSelect = !!e.held; };
   assert.equal(e.selectPair(0, 2), true);
   assert.equal(e.selectPair(0, 99), false);
   assert.equal(e.result, undefined);
   e.setNeighbors(fixtureNeighbors);
   assert.deepEqual([e.result.query.idx, e.result.match.idx, e.result.matchRank], [0, 2, 2]);
   assert.equal(e.edges.length, 2);
+  assert.deepEqual([holds, heldOnSelect, e.held], [1, true, null]);
+  e.selectIndex(1);
+  assert.deepEqual([holds, heldOnSelect], [1, false]);
 
   const closed = engine(fixtureNodes, null, []);
+  closed.onHold = () => {};
   closed.selectIndex(0);
   closed.closeFinding();
   closed.setNeighbors(fixtureNeighbors);

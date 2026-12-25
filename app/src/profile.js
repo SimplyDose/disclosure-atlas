@@ -37,7 +37,7 @@ export class Profile {
 
   open(cik) {
     if (!this.byCik.has(cik)) return false;
-    Promise.all([this.neighborsReady, ensureScores()]).then(([neighbors]) => { this.neighbors = neighbors; this.cik = cik; this.selYear = null; this._render(); this.setModal(this.modal, true); this.body.scrollTop = 0; this.setHash("c=" + cik); });
+    Promise.all([this.neighborsReady, ensureScores()]).then(([neighbors]) => { this.neighbors = neighbors; this.cik = cik; this.selYear = null; this._render(); this.setModal(this.modal, true); this.body.scrollTop = 0; this.setHash("c=" + cik); }, () => {});   // boot already shows the load error
     return true;
   }
   close() { this.setModal(this.modal, false); this.setHash(""); }

@@ -93,6 +93,11 @@ async function boot() {
   const hero = $("hero"), readout = $("readout");
   let currentQuery = null; // {type:'node',idx} | {type:'vec',vec} — drives bulk-export similarity
   const engine = new Constellation(cv, { nodes, findings }, {
+    onHold: () => {   // clicked before the neighbor lists arrived: show it is loading; closing the panel cancels
+      hero.classList.add("is-hidden");
+      $("panelBody").innerHTML = '<p class="modal-help" role="status">Loading the comparison…</p>';
+      panel.open();
+    },
     onSelect: (f) => {
       if (engine.drift) closeDrift();   // a new finding clears any active drift trail
       hero.classList.add("is-hidden");
@@ -101,8 +106,9 @@ async function boot() {
       $("neighborCount").textContent = String(f.neighborCount);
       currentQuery = f.virtual ? (paste.lastQueryVec ? { type: "vec", vec: paste.lastQueryVec } : null) : { type: "node", idx: f.query.idx };
       // R1: shareable permalink for node-based findings (pasted text can't be encoded)
-      setHash(f.virtual ? "" : ("f=" + f.query.idx + "." + f.match.idx));
-      panel.open();
+      // a held finding already has its panel open; if another view is on top by now, keep that view's link and focus
+      if (!engine.held || !document.querySelector(".modal.is-open")) setHash(f.virtual ? "" : ("f=" + f.query.idx + "." + f.match.idx));
+      if (!engine.held) panel.open();
       // excerpts + financial scores are lazy; render once both are available (usually cached).
       // Open first so the panel animates in; render fills excerpts/complexity/financials when ready.
       Promise.all([ensureExcerpts(), ensureScores()]).then(() => panel.render(f));
