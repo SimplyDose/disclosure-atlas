@@ -70,6 +70,12 @@ def main():
         check(f"panel n_observations matches site cohort ({label})", rp["n_observations"] == len(rows_ref),
               f"{rp['n_observations']} vs {len(rows_ref)}")
         check(f"panel n_companies matches ({label})", rp["n_companies"] == n_co_ref)
+    # a footnote filter selects company-years; the measures still cover every footnote of each one
+    full = {(rr["cik"], rr["fiscal_year"]): rr for rr in build_panel(data, range(len(data.nodes)))}
+    gc = S.export_panel(footnote_types=["going_concern"], max_rows=20000)["rows"]
+    partial = [rr for rr in gc if rr != full[(rr["cik"], rr["fiscal_year"])]]
+    check("filtered panel measures ALL footnotes of each retained company-year", bool(gc) and not partial,
+          f"{len(partial)} of {len(gc)} rows cover only the filtered footnotes")
     # missing-as-NA, never zero: find a row lacking a score and confirm null not 0
     null_m = [r for r in res["rows"] if r["beneish_m"] is None]
     check("missing beneish_m encoded as null (not 0)", len(null_m) > 0 and all(r["beneish_m"] is None for r in null_m[:5]))

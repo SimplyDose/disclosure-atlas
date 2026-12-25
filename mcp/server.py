@@ -76,7 +76,9 @@ def export_panel(footnote_types: list[str] | None = None, sic_code: str | None =
                         distinctiveness=distinctiveness, score_filter=score_filter,
                         year_min=year_min, year_max=year_max)
     cap = max(1, min(int(max_rows), PANEL_HARD))
-    rows = build_panel(data, filtered_indices(data, spec))
+    # The filters pick company-years; like the site's buildPanel, measure every footnote of each one.
+    keys = {(data.nodes[i]["cik"], data.nodes[i].get("pfy")) for i in filtered_indices(data, spec)}
+    rows = build_panel(data, [i for i, n in enumerate(data.nodes) if (n["cik"], n.get("pfy")) in keys])
 
     n_obs = len(rows)
     n_companies = len({r["cik"] for r in rows})
