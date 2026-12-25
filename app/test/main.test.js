@@ -89,3 +89,15 @@ test('Enter in the search box does not also press the close button that gets foc
   $('search').dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { stopped = true; } });
   assert.equal(stopped, true);
 });
+
+test('Escape closes the view on top, not the one underneath', () => {
+  const under = $('cohortModal'), top = $('importModal');   // document order
+  for (const m of [under, top]) m.classList.add('is-open');
+  const { querySelector, querySelectorAll } = document;
+  document.querySelector = (s) => (s === '.modal.is-open' ? under : null);
+  document.querySelectorAll = (s) => (s === '.modal.is-open' ? [under, top] : []);
+  win.dispatchEvent({ type: 'keydown', key: 'Escape', target: {} });
+  Object.assign(document, { querySelector, querySelectorAll });
+  assert.equal(top.classList.contains('is-open'), false);
+  assert.equal(under.classList.contains('is-open'), true);
+});
