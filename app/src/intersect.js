@@ -83,7 +83,7 @@ export class Intersect {
         </div>
         <div class="ix-list" id="ixList"></div>
       </div>`;
-    this._renderResults();
+    this._update();
   }
 
   _selected() { const c = this.crit; return c.dist || c.m || c.heavy || c.change; }
@@ -118,6 +118,12 @@ export class Intersect {
     if (k === "dist" || k === "m" || k === "heavy" || k === "change") this.crit[k] = e.target.checked;
     if (k === "distTier") this.crit.distTier = +e.target.value;
     if (k === "changeMin") this.crit.changeMin = +e.target.value;
+    return this._update();
+  }
+
+  // Opening the view and changing a measure both load what the selected measures need first.
+  async _update() {
+    if (!this._selected()) return this._renderResults();
     if (this.crit.change && !this._changesReady) {
       const list = this.body.querySelector("#ixList"); if (list) list.innerHTML = `<div class="caveat">loading embeddings to measure disclosure change…</div>`;
       try { await ensureChanges(this.nodes, this.paste); this._changesReady = true; } catch (err) { return this._failed(); }

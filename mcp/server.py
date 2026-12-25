@@ -113,6 +113,7 @@ def export_panel(footnote_types: list[str] | None = None, sic_code: str | None =
             "A company-year ENTERS the sample if the cohort filters retained at least one footnote for "
             "that company in that fiscal year. Disclosure measures are computed over ALL footnotes of "
             "each retained company-year (the full disclosure profile, not only the filtered subset). "
+            "The research paper averages going-concern footnotes only, so its correlations differ from this export. "
             "Financial measures are the Beneish/Dechow screens for that exact company-fiscal-year, "
             "missing (NA) where inputs were insufficient.")
     return result

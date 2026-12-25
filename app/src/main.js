@@ -35,9 +35,9 @@ async function boot() {
     [nodes, neighbors, findings, aaer, manifest, tickers] = await Promise.all([
       loadJSON("./data/nodes.json"), loadJSON("./data/neighbors.json"),
       loadJSON("./data/findings.json"), loadJSON("./data/aaer.json"), loadJSON("./data/manifest.json"),
-      loadJSON("./data/tickers.json"),
+      loadJSON("./data/tickers.json").catch(() => null),   // optional: the page works without tickers
     ]);
-    for (const n of nodes) n.tk = tickers[n.cik] || "";   // nodes.json ships tickers blank
+    for (const n of nodes) n.tk = tickers ? tickers[n.cik] || "" : "ticker not loaded";   // nodes.json ships tickers blank
   } catch (e) {
     document.body.innerHTML = '<div style="color:#9AA7B6;font-family:monospace;padding:40px">Could not load the dataset. ' + e.message + "</div>";
     return;
@@ -176,7 +176,7 @@ async function boot() {
     sync();
   }
   function closeDrift() { cancelAnimationFrame(_driftRaf); engine.closeDrift(); driftBar.hidden = true; }
-  $("driftClose").addEventListener("click", closeDrift);
+  $("driftClose").addEventListener("click", () => { closeDrift(); engine.closeFinding(); });   // back to the overview
   driftPlay.addEventListener("click", () => { driftPlay.textContent = engine.driftTogglePlay() ? "❚❚" : "▶"; });
   driftScrub.addEventListener("input", () => { const m = +driftScrub.max || 1; engine.driftSetCursor(+driftScrub.value / m); const st = engine.driftState(); if (st) driftYear.textContent = st.year; driftPlay.textContent = "▶"; });
 
@@ -548,7 +548,7 @@ async function boot() {
     const open = document.querySelector(".modal.is-open");
     if (open) { setModal(open, false); setHash(""); }   // clear any overlay hash (#methods / #c=) on close, like the ✕ buttons
     else if ($("panel").classList.contains("is-open")) closeFinding();
-    else if (!driftBar.hidden) closeDrift();
+    else if (!driftBar.hidden) { closeDrift(); engine.closeFinding(); }
   });
   document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) { setModal(m, false); setHash(""); } }));
 
