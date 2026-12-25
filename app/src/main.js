@@ -96,6 +96,7 @@ async function boot() {
   let currentQuery = null; // {type:'node',idx} | {type:'vec',vec} — drives bulk-export similarity
   const engine = new Constellation(cv, { nodes, findings }, {
     onHold: () => {   // clicked before the neighbor lists arrived: show it is loading; closing the panel cancels
+      if (engine.drift) closeDrift();
       hero.classList.add("is-hidden");
       $("panelBody").innerHTML = '<p class="modal-help" role="status">Loading the comparison…</p>';
       panel.open();
@@ -552,7 +553,7 @@ async function boot() {
 
   // keyboard
   window.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || !cv.isConnected) return;   // the load error has replaced the page
     const open = document.querySelector(".modal.is-open");
     if (open) { setModal(open, false); setHash(""); }   // clear any overlay hash (#methods / #c=) on close, like the ✕ buttons
     else if ($("panel").classList.contains("is-open")) closeFinding();
@@ -562,6 +563,7 @@ async function boot() {
 
   // deep links: #demo opens a featured pair; #f=qi.mi restores a shared finding
   const applyHash = () => {
+    if (!cv.isConnected) return;   // the load error has replaced the page
     const h = (location.hash || "").replace(/^#/, "");
     if (h.toLowerCase() === "demo") { const f = firstByType(null, true); if (f) engine.selectPair(f.qi, f.mi); return; }
     const m = h.match(/^f=(\d+)\.(\d+)$/);
