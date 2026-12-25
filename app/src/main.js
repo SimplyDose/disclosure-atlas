@@ -263,6 +263,7 @@ async function boot() {
   // apply a decoded cohort by setting controls + dispatching their native events (validated; defensive)
   const applyCohortMin = (o) => {
     if (!o || typeof o !== "object") return;
+    $("resetBtn").click();   // the link is the whole definition: drop filters it does not name
     if (o.t != null && /^[0-5]$/.test(String(o.t))) { typeSel.value = String(o.t); typeSel.dispatchEvent(new Event("change")); }
     if (Number.isInteger(o.i) && manifest.industries[o.i]) { indSel.value = manifest.industries[o.i]; indSel.dispatchEvent(new Event("change")); }
     if (o.cx && o.cx in CX_VAL && o.cx !== "") { cxSel.value = o.cx; cxSel.dispatchEvent(new Event("change")); }
