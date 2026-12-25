@@ -3,17 +3,17 @@
 // Honest framing only: named + cited academic SCREENS, with component breakdowns + plainly-stated
 // limitations. Never "our risk score"; no alarm/red colors; amber stays enforcement-only.
 let _scoresP = null;
-let SCORES = {};
+let SCORES = null;   // null until scores.json has loaded
 
 export function ensureScores() {
   return _scoresP || (_scoresP = fetch("./data/scores.json")
-    .then((r) => (r.ok ? r.json() : {}))
+    .then((r) => { if (!r.ok) throw new Error("scores.json " + r.status); return r.json(); })
     .then((d) => { SCORES = d; return d; })
-    .catch(() => ({})));
+    .catch((e) => { _scoresP = null; throw e; }));   // the next caller retries
 }
-export const companyScores = (cik) => SCORES[cik] || null;
+export const companyScores = (cik) => SCORES?.[cik] || null;
 export const scoreForYear = (cik, fy) => {
-  const c = SCORES[cik]; if (!c) return null;
+  const c = companyScores(cik); if (!c) return null;
   return c.years.find((y) => y.y === fy) || null;
 };
 
@@ -128,6 +128,10 @@ export function renderFinancials(query, pfy) {
   if (query.pasted || !query.cik) {
     return `<div class="section-label mono">FINANCIAL-QUALITY SCREENS</div>
       <div class="caveat">Financial screens require a selected company. They are not available for pasted text.</div>`;
+  }
+  if (!SCORES) {
+    return `<div class="section-label mono">FINANCIAL-QUALITY SCREENS</div>
+      <div class="caveat">Financial screens could not be loaded. Reopen this finding to try again.</div>`;
   }
   const comp = companyScores(query.cik);
   const head = `<div class="section-label mono">FINANCIAL-QUALITY SCREENS · ${esc(comp ? comp.name || query.name : query.name)}</div>`;

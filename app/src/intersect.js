@@ -83,7 +83,7 @@ export class Intersect {
         </div>
         <div class="ix-list" id="ixList"></div>
       </div>`;
-    this._renderResults();
+    this._update();
   }
 
   _selected() { const c = this.crit; return c.dist || c.m || c.heavy || c.change; }
@@ -118,12 +118,25 @@ export class Intersect {
     if (k === "dist" || k === "m" || k === "heavy" || k === "change") this.crit[k] = e.target.checked;
     if (k === "distTier") this.crit.distTier = +e.target.value;
     if (k === "changeMin") this.crit.changeMin = +e.target.value;
+    return this._update();
+  }
+
+  // Opening the view and changing a measure both load what the selected measures need first.
+  async _update() {
+    if (!this._selected()) return this._renderResults();
     if (this.crit.change && !this._changesReady) {
       const list = this.body.querySelector("#ixList"); if (list) list.innerHTML = `<div class="caveat">loading embeddings to measure disclosure change…</div>`;
-      try { await ensureChanges(this.nodes, this.paste); this._changesReady = true; } catch (err) { /* leave unready */ }
+      try { await ensureChanges(this.nodes, this.paste); this._changesReady = true; } catch (err) { return this._failed(); }
     }
-    if ((this.crit.m || true)) { try { await ensureScores(); } catch (err) { /* components optional */ } }
+    try { await ensureScores(); } catch (err) { return this._failed(); }
     this._renderResults();
+  }
+
+  _failed() {
+    this._view = [];
+    const list = this.body.querySelector("#ixList"), cnt = this.body.querySelector("#ixCount");
+    if (cnt) cnt.textContent = "";
+    if (list) list.innerHTML = `<div class="caveat">A data file could not be loaded, so matches were not computed. Change a measure to try again.</div>`;
   }
 
   _measureLine(k, v) { return `<div class="ix-m"><span class="ix-m-k mono">${k}</span><span class="ix-m-v">${v}</span></div>`; }

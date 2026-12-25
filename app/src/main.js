@@ -27,15 +27,17 @@ function canvasSupported(cv) { try { return !!(cv.getContext && cv.getContext("2
 
 async function boot() {
   const cv = $("cv");
-  let nodes, neighbors, findings, aaer, manifest;
-  let excerpts = {};
+  let nodes, neighbors, findings, aaer, manifest, tickers;
+  let excerpts = null;   // null until excerpts.json has loaded
   try {
     // Load render-critical data upfront; defer the large excerpts file (~50 MB) so the corpus map
     // paints fast. Excerpts are needed only when a finding opens / BM25 runs — lazy-loaded below.
-    [nodes, neighbors, findings, aaer, manifest] = await Promise.all([
+    [nodes, neighbors, findings, aaer, manifest, tickers] = await Promise.all([
       loadJSON("./data/nodes.json"), loadJSON("./data/neighbors.json"),
       loadJSON("./data/findings.json"), loadJSON("./data/aaer.json"), loadJSON("./data/manifest.json"),
+      loadJSON("./data/tickers.json").catch(() => null),   // optional: the page works without tickers
     ]);
+    for (const n of nodes) n.tk = tickers ? tickers[n.cik] || "" : "ticker not loaded";   // nodes.json ships tickers blank
   } catch (e) {
     document.body.innerHTML = '<div style="color:#9AA7B6;font-family:monospace;padding:40px">Could not load the dataset. ' + e.message + "</div>";
     return;
@@ -44,7 +46,7 @@ async function boot() {
   let _excerptsP = null;
   const ensureExcerpts = () => _excerptsP || (_excerptsP = loadJSON("./data/excerpts.json").then((d) => {
     excerpts = d; panel.setExcerpts(d); return d;   // panel is defined by the time this resolves
-  }).catch(() => ({})));
+  }).catch((e) => { _excerptsP = null; throw e; }));   // the next caller retries
 
   // stats
   $("statTotal").textContent = manifest.count.toLocaleString("en-US");
@@ -91,8 +93,8 @@ async function boot() {
       onCompany: (cik) => { if (profile) profile.open(cik); } }
   );
   updateShortlistCount();
-  ensureExcerpts();   // kick off the lazy excerpts load in the background right away
-  ensureScores();     // and the financial-quality scores bundle (Chapter E)
+  ensureExcerpts().catch(() => {});   // kick off the lazy excerpts load in the background right away
+  ensureScores().catch(() => {});     // and the financial-quality scores bundle (Chapter E)
 
   const hero = $("hero"), readout = $("readout");
   let currentQuery = null; // {type:'node',idx} | {type:'vec',vec} — drives bulk-export similarity
@@ -109,7 +111,7 @@ async function boot() {
       panel.open();
       // excerpts + financial scores are lazy; render once both are available (usually cached).
       // Open first so the panel animates in; render fills excerpts/complexity/financials when ready.
-      Promise.all([ensureExcerpts(), ensureScores()]).then(() => panel.render(f));
+      Promise.allSettled([ensureExcerpts(), ensureScores()]).then(() => panel.render(f));
     },
   });
   const setHash = (v) => { try { history.replaceState(null, "", location.pathname + location.search + (v ? "#" + v : "")); } catch (e) {} };
@@ -119,8 +121,13 @@ async function boot() {
   // For a change event, pass the precomputed cosine so the shown number matches the ranked magnitude
   // exactly (no re-embed); otherwise fall back to re-embedding the two texts.
   const openCompare = async (idxA, idxB, cos) => {
-    await ensureExcerpts();
+    const loaded = await ensureExcerpts().catch(() => null);
     document.querySelectorAll(".modal.is-open").forEach((m) => setModal(m, false));
+    if (!loaded) {
+      $("cmpA").value = $("cmpB").value = ""; $("cmpResult").hidden = true;
+      $("cmpStatus").textContent = "The excerpts could not be loaded. Close this and try again.";
+      setModal($("compareModal"), true); return;
+    }
     $("cmpA").value = excerpts[String(idxA)] || ""; $("cmpB").value = excerpts[String(idxB)] || "";
     setModal($("compareModal"), true);
     if (cos != null && isFinite(cos)) {
@@ -169,7 +176,7 @@ async function boot() {
     sync();
   }
   function closeDrift() { cancelAnimationFrame(_driftRaf); engine.closeDrift(); driftBar.hidden = true; }
-  $("driftClose").addEventListener("click", closeDrift);
+  $("driftClose").addEventListener("click", () => { closeDrift(); engine.closeFinding(); });   // back to the overview
   driftPlay.addEventListener("click", () => { driftPlay.textContent = engine.driftTogglePlay() ? "❚❚" : "▶"; });
   driftScrub.addEventListener("input", () => { const m = +driftScrub.max || 1; engine.driftSetCursor(+driftScrub.value / m); const st = engine.driftState(); if (st) driftYear.textContent = st.year; driftPlay.textContent = "▶"; });
 
@@ -263,6 +270,7 @@ async function boot() {
   // apply a decoded cohort by setting controls + dispatching their native events (validated; defensive)
   const applyCohortMin = (o) => {
     if (!o || typeof o !== "object") return;
+    $("resetBtn").click();   // the link is the whole definition: drop filters it does not name
     if (o.t != null && /^[0-5]$/.test(String(o.t))) { typeSel.value = String(o.t); typeSel.dispatchEvent(new Event("change")); }
     if (Number.isInteger(o.i) && manifest.industries[o.i]) { indSel.value = manifest.industries[o.i]; indSel.dispatchEvent(new Event("change")); }
     if (o.cx && o.cx in CX_VAL && o.cx !== "") { cxSel.value = o.cx; cxSel.dispatchEvent(new Event("change")); }
@@ -334,7 +342,7 @@ async function boot() {
       const b = await buildFilteredRows(); if (!b) return;
       if (kind === "xlsx") await downloadXLSX(b.base + ".xlsx", "filtered", BULK_HEADERS, b.rows);
       else downloadCSV(b.base + ".csv", BULK_HEADERS, b.rows);
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); btn.textContent = "export failed"; await new Promise((r) => setTimeout(r, 2400)); }
     finally { btn.disabled = false; btn.innerHTML = label; updateBulkCount(); }
   });
   wireBulk($("bulkCsv"), "csv");
@@ -480,7 +488,7 @@ async function boot() {
   $("shortlistBtn").addEventListener("click", () => { renderShortlist(); setModal(shortlistModal, true); });
   $("shortlistClose").addEventListener("click", () => setModal(shortlistModal, false));
   $("slClear").addEventListener("click", () => { shortlist.clear(); renderShortlist(); });
-  $("slCsv").addEventListener("click", async () => { if (!shortlist.ids.length) return; await ensureScores(); downloadCSV("disclosure-atlas_shortlist_" + shortlist.ids.length + "rows.csv", SL_HEADERS, slRows()); });
+  $("slCsv").addEventListener("click", async () => { if (!shortlist.ids.length) return; $("slStatus").textContent = ""; try { await ensureScores(); downloadCSV("disclosure-atlas_shortlist_" + shortlist.ids.length + "rows.csv", SL_HEADERS, slRows()); } catch (e) { $("slStatus").textContent = "failed"; } });
   $("slXlsx").addEventListener("click", async () => { if (!shortlist.ids.length) return; $("slStatus").textContent = "building…"; try { await ensureScores(); await downloadXLSX("disclosure-atlas_shortlist_" + shortlist.ids.length + "rows.xlsx", "shortlist", SL_HEADERS, slRows()); $("slStatus").textContent = ""; } catch (e) { $("slStatus").textContent = "failed"; } });
 
   // resizable finding panel — drag the left edge (or arrow keys); width remembered client-side only
@@ -540,7 +548,7 @@ async function boot() {
     const open = document.querySelector(".modal.is-open");
     if (open) { setModal(open, false); setHash(""); }   // clear any overlay hash (#methods / #c=) on close, like the ✕ buttons
     else if ($("panel").classList.contains("is-open")) closeFinding();
-    else if (!driftBar.hidden) closeDrift();
+    else if (!driftBar.hidden) { closeDrift(); engine.closeFinding(); }
   });
   document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) { setModal(m, false); setHash(""); } }));
 

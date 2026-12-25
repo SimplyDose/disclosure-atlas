@@ -104,9 +104,10 @@ JOIN_GUIDANCE = {
     "cik_to_permno": ("CIK -> GVKEY via CCM, then GVKEY -> LPERMNO via the CRSP/Compustat Merged link, "
                       "respecting LINKDT/LINKENDDT and LINKTYPE/LINKPRIM = P."),
     "cusip": "available from CRSP/Compustat once linked by PERMNO/GVKEY.",
-    "point_in_time": ("filing_date is when each company-year's measures became public; align "
-                      "market/return data to it and respect link validity windows to avoid look-ahead "
-                      "bias."),
+    "point_in_time": ("filing_date is when the source 10-K was filed. The measures are retrospective: "
+                      "distinctiveness uses the full snapshot, including later filings, and financial "
+                      "inputs may include later revisions. Aligning market/return data to filing_date "
+                      "and respecting link validity windows does not by itself remove look-ahead bias."),
 }
 
 SUGGESTED_CITATION = (

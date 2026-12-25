@@ -46,7 +46,7 @@ for (const k of DEC) COLS.push({ name: "dechow_" + k, type: "num", get: (r) => r
 COLS.push({ name: "enforced", type: "flag", get: (r) => r.enforced, def: "1 if the company has SEC AAER enforcement history, else 0; company-level historical context", units: "0/1", source: "SEC AAERs", basis: "company-level context" });
 
 // ── build the panel rows for a set of company-year keys ("cik|fy") ──
-export function buildPanel(keys, allByKey, nodes, companyScores, tickers) {
+export function buildPanel(keys, allByKey, nodes, companyScores) {
   const rows = [];
   for (const key of keys) {
     const idxs = allByKey.get(key); if (!idxs || !idxs.length) continue;
@@ -57,7 +57,7 @@ export function buildPanel(keys, allByKey, nodes, companyScores, tickers) {
     for (const i of idxs) { const n = nodes[i]; if (n.fog != null) { fogSum += n.fog; fogN++; } if (n.dst != null) { dstSum += n.dst; dstN++; } has[n.t] = 1; }
     const sc = companyScores(cik); const yr = sc ? sc.years.find((y) => y.y === fy) : null;
     rows.push({
-      cik, ticker: tickers[cik] || "", name: first.name, sic: first.sic || "", ind: first.ind || "",
+      cik, ticker: first.tk || "", name: first.name, sic: first.sic || "", ind: first.ind || "",
       fy, filing_date: first.fdate || "", accession: first.acc || "", enforced: first.e ? 1 : 0,
       n_fn: idxs.length, fog: fogN ? num(fogSum / fogN, 2) : null, dst: dstN ? num(dstSum / dstN, 4) : null, has,
       m: yr && yr.m != null ? yr.m : null, mf: yr && yr.m != null ? (yr.mf ? 1 : 0) : null, mc: (yr && yr.mc) || {},
