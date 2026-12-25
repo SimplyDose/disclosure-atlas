@@ -32,7 +32,7 @@ Object.assign(globalThis, {
 });
 
 const node = (i) => ({ i, name: `Company ${i}`, cik: String(i).padStart(10, '0'), t: 0, x: i, y: i, fd: '2020', pfy: 2020, tk: '', cmp: 0, dvi: 0, fog: 12, asl: 1, wc: 1, cwp: 1, fim: 12, dst: 0.1, dmd: 0.1, url: '' });
-export const files = {
+const files = {
   nodes: [0, 1, 2].map(node), neighbors: [[[1, 0.9]], [[0, 0.9]], []], findings: [], aaer: {}, scores: {}, tickers: { '0000000001': 'ONE' },
   excerpts: { 0: 'First excerpt', 1: 'Second excerpt' },
   manifest: JSON.parse(readFileSync(new URL('../public/data/manifest.json', import.meta.url))),
@@ -43,3 +43,4 @@ globalThis.fetch = async (url) => {
   return { ok: !down.has(name), status: down.has(name) ? 503 : 200, json: async () => files[name], arrayBuffer: async () => new ArrayBuffer(3 * 384) };
 };
 export const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+export { files };
