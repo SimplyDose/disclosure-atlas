@@ -4,6 +4,8 @@ This record covers the local fellowship-presentation changes and second-review
 corrections based on `7da5044c75f2702b6d522cbf441472b7d7ac7854`. It supplements the
 historical [evaluation report](REPORT.md). These changes have not been published.
 
+_[Update 2026-12-06: these changes were published on 2026-10-25 as commit 41ede35 (PR #4).]_
+
 ## Final combined checks
 
 | Check | Observed result |

@@ -130,6 +130,8 @@ and filing links point back to SEC EDGAR. The feature encoder is the pretrained
 have precomputed explanatory text. The [paper's contribution statement](../paper/disclosure_atlas_paper.pdf)
 records how the research and implementation were produced.
 
+The datasets in and produced by this repository derive from public U.S. SEC EDGAR
+filings and XBRL company facts.
+
 MIT applies to the project software. Source filings, model artifacts and third-party
-materials retain their respective provenance and terms. The existing code/data license
-has not been changed by this documentation pass.
+materials retain their respective provenance and terms. The MIT terms are unchanged.

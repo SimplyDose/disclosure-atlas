@@ -141,6 +141,8 @@ we don't have.
   token were pasted into the working conversation earlier. They are correctly kept out of git and the
   build, but a transcript is not a secret store. **Recommendation: rotate the Anthropic API key, the
   SEC account password, and (optionally) the Vercel token.** Tracked as a standing operational item.
+  _[Update 2026-12-06: resolved. The Anthropic API key, the SEC account password and the Vercel
+  token were rotated in July 2026.]_
 
 ## 9. Summary
 | Area | Verdict |
@@ -154,7 +156,7 @@ we don't have.
 | Security headers / CSP | **ADDED** — non-breaking, verified live |
 | RLS / DB auth / server rate-limit | **N/A** — static, no backend/DB/accounts |
 | Build-pipeline SEC + spend limits | **PASS** — confirmed in code |
-| Open recommendation | **Rotate the chat-exposed credentials** (the `.env` password line has since been removed — see §8) |
+| Open recommendation | None. The chat-exposed credentials were rotated in July 2026 and the `.env` password line was removed (see §8) |
 
-No site-visitor-facing vulnerability was found. The one genuinely actionable item is operational
-credential rotation (chat-exposed key/password), which is the user's to perform.
+No site-visitor-facing vulnerability was found. The one genuinely actionable item was operational
+credential rotation (chat-exposed key/password), completed in July 2026 (see §8).

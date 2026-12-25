@@ -2,10 +2,13 @@
 
 **Explore the language of public-company disclosures. Reproduce the research behind it.**
 
-Disclosure Atlas combines semantic search over **161,469 SEC disclosure excerpts from
-3,253 companies** with an empirical study of disclosure language and financial screens.
-The browser application connects each comparison to its source filing and supports
-company-year panels, descriptive statistics and a fully reported multiple-testing screen.
+Disclosure Atlas is a search tool over **161,469 excerpts from the SEC filings of
+3,253 companies**, and a working paper built on the same data. The question: among
+companies whose filings carry going-concern language, are the readability and
+distinctiveness of their disclosures related to two published financial screens? Across
+1,120 to 1,323 company-year pairs, the four principal correlations are small (the
+largest is 0.0598). After a one-time install, one command re-runs them offline. Every
+comparison in the browser application links back to its source filing.
 
 [**Read the paper**](paper/disclosure_atlas_paper.pdf) ·
 [**Explore the app**](https://disclosure-atlas.vercel.app) ·
@@ -64,6 +67,9 @@ the results; and directed the instrument's implementation and verification. The
 [paper](paper/disclosure_atlas_paper.pdf) documents implementation assistance and the
 checks performed. I am interested in how language measures can support empirical
 accounting research and where their interpretation breaks down.
+
+The build agent's decision log from planning and the build, including decisions it made
+on my behalf, is preserved unedited in [docs/DECISIONS_LOG.md](docs/DECISIONS_LOG.md).
 
 Joshua Munger · University of Missouri, School of Accountancy
 
