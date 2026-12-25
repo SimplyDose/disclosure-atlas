@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import traceback
+from pathlib import Path
 
 import server as S
 from cohort import parse_cohort, filtered_indices, build_panel
@@ -244,7 +245,8 @@ def main():
     leaked = [m for m in secret_markers if m.lower() in big.lower()]
     check("no secret markers in any response", not leaked, str(leaked))
     # server module references no credential env vars
-    src = open("server.py").read() + open("atlas_data.py").read()
+    here = Path(__file__).parent   # the documented command runs from the repo root
+    src = (here / "server.py").read_text() + (here / "atlas_data.py").read_text()
     check("server never reads credential env vars",
           all(t not in src for t in ["ANTHROPIC_API_KEY", "VERCEL_TOKEN", "SEC_USER_AGENT", "os.getenv", "dotenv"]))
 
