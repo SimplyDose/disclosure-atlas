@@ -19,9 +19,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: |
+            eval
+            ingestion
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: '3.14.5'
+          python-version: '3.14' # preinstalled on the runner; an exact patch is downloaded
       - name: Install offline dependencies
         run: python -m pip install --disable-pip-version-check -r eval/requirements-offline.txt
       - name: Check production financial formulas
@@ -39,17 +42,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Everything except the large bundle files these checks never read.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/app/public/data/excerpts.*
+            !/app/public/data/*.parquet
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: '3.14.5'
+          python-version: '3.14' # preinstalled on the runner; an exact patch is downloaded
       - name: Install example dependencies
         run: python -m pip install --disable-pip-version-check -r examples/requirements.txt
-      - name: Check archived cohort, estimates and offline boundaries
-        run: python -m unittest discover -s eval -p test_research_example.py -v
-      - name: Check full testing family and singleton sensitivity
-        run: python -m unittest discover -s eval -p test_screen_reproduction.py -v
-      - name: Check featured-pair builder integrity
-        run: python -m unittest discover -s eval -p test_featured_integrity.py -v
+      # Three independent suites, run side by side: cohort and estimates, the full
+      # testing family with singleton sensitivity, and the featured-pair builder.
+      - name: Check paper example, testing family and featured pairs
+        run: |
+          pids=() status=0
+          for suite in research_example screen_reproduction featured_integrity; do
+            python -m unittest discover -s eval -p "test_$suite.py" -v &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          exit "$status"
 
   frontend:
     name: Frontend scores and build
