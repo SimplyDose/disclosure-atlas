@@ -53,6 +53,20 @@ test('the intersect view still reports a failed download after it is reopened', 
   down.clear(); intersect.crit.change = false;
 });
 
+test('an intersect export never carries a measure that is still loading or was turned off', async () => {
+  const { intersect } = win.__atlas;
+  intersect.crit.dist = true; intersect.crit.distTier = 0; await intersect._update();
+  const before = intersect._view.length;
+  assert.ok(before > 0);
+  down.add('embeddings'); intersect.crit.change = true;
+  const loading = intersect._update();
+  assert.deepEqual(intersect._csv().rows, []);
+  intersect.crit.change = false; await intersect._update(); await loading;   // the failure lands after the untick
+  assert.equal(intersect._view.length, before);
+  assert.equal(intersect._csv().rows.length, before);
+  down.clear(); intersect.crit.dist = false;
+});
+
 test('a failed embeddings download is rejected and retried', async () => {
   const { changes } = win.__atlas;
   down.add('embeddings');

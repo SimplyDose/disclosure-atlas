@@ -109,8 +109,8 @@ async function boot() {
       $("neighborCount").textContent = String(f.neighborCount);
       currentQuery = f.virtual ? (paste.lastQueryVec ? { type: "vec", vec: paste.lastQueryVec } : null) : { type: "node", idx: f.query.idx };
       // R1: shareable permalink for node-based findings (pasted text can't be encoded)
-      // a held finding already has its panel open; if another view is on top by now, keep that view's link and focus
-      if (!engine.held || !document.querySelector(".modal.is-open")) setHash(f.virtual ? "" : ("f=" + f.query.idx + "." + f.match.idx));
+      // a held finding already has its panel open; if another view is on top by now, keep its focus, and its link if it has one
+      if (!engine.held || !document.querySelector("#methodsModal.is-open, #profileModal.is-open")) setHash(f.virtual ? "" : ("f=" + f.query.idx + "." + f.match.idx));
       if (!engine.held) panel.open();
       // excerpts + financial scores are lazy; render once both are available (usually cached).
       // Open first so the panel animates in; render fills excerpts/complexity/financials when ready.
@@ -552,6 +552,7 @@ async function boot() {
   window.__atlas.openMethods = openMethods;
 
   // keyboard
+  window.addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter" && e.target.tagName === "BUTTON") e.preventDefault(); });   // Enter held in the search box must not click the close button
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !cv.isConnected) return;   // the load error has replaced the page
     const open = document.querySelector(".modal.is-open");
