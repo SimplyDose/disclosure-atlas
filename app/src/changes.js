@@ -48,7 +48,7 @@ export function ensureChanges(nodes, paste) {
     _byCik = new Map();
     for (const ev of events) { let a = _byCik.get(ev.cik); if (!a) { a = []; _byCik.set(ev.cik, a); } a.push(ev); }
     return events;
-  })());
+  })().catch((e) => { _p = null; throw e; }));   // the next caller retries
 }
 export const allChanges = () => _events || [];
 export const changesForCik = (cik) => (_byCik ? (_byCik.get(cik) || []) : []);

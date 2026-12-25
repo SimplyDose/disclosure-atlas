@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import traceback
+from pathlib import Path
 
 import server as S
 from cohort import parse_cohort, filtered_indices, build_panel
@@ -70,6 +71,17 @@ def main():
         check(f"panel n_observations matches site cohort ({label})", rp["n_observations"] == len(rows_ref),
               f"{rp['n_observations']} vs {len(rows_ref)}")
         check(f"panel n_companies matches ({label})", rp["n_companies"] == n_co_ref)
+    # a footnote filter selects company-years; the measures still cover every footnote of each one
+    full = {(rr["cik"], rr["fiscal_year"]): rr for rr in build_panel(data, range(len(data.nodes)))}
+    gc = S.export_panel(footnote_types=["going_concern"], max_rows=20000)["rows"]
+    partial = [rr for rr in gc if rr != full[(rr["cik"], rr["fiscal_year"])]]
+    check("filtered panel measures ALL footnotes of each retained company-year", bool(gc) and not partial,
+          f"{len(partial)} of {len(gc)} rows cover only the filtered footnotes")
+    # filing_date wording must agree with the codebook's retrospective distinctiveness
+    for label, note in [("point_in_time_note", res["point_in_time_note"]),
+                        ("join_guidance", res["join_guidance"]["point_in_time"])]:
+        check(f"{label} says measures are retrospective, not public at filing_date",
+              "retrospective" in note and "became public" not in note, note)
     # missing-as-NA, never zero: find a row lacking a score and confirm null not 0
     null_m = [r for r in res["rows"] if r["beneish_m"] is None]
     check("missing beneish_m encoded as null (not 0)", len(null_m) > 0 and all(r["beneish_m"] is None for r in null_m[:5]))
@@ -233,7 +245,8 @@ def main():
     leaked = [m for m in secret_markers if m.lower() in big.lower()]
     check("no secret markers in any response", not leaked, str(leaked))
     # server module references no credential env vars
-    src = open("server.py").read() + open("atlas_data.py").read()
+    here = Path(__file__).parent   # the documented command runs from the repo root
+    src = (here / "server.py").read_text() + (here / "atlas_data.py").read_text()
     check("server never reads credential env vars",
           all(t not in src for t in ["ANTHROPIC_API_KEY", "VERCEL_TOKEN", "SEC_USER_AGENT", "os.getenv", "dotenv"]))
 

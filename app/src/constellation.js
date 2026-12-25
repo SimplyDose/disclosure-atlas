@@ -216,7 +216,7 @@ export class Constellation {
   }
 
   setMatch(mi) { if (!this.sel || !this.sel.nb.some((n) => n.idx === mi)) return false; this.sel.match = mi; this.onSelect(this._finding()); return true; }
-  closeFinding() { this.held = null; this.sel = null; this.virtual = null; this._flyTo({ ...this.heroCam }, this.reduced ? 0 : 760); this._tip && (this._tip.style.opacity = "0"); }
+  closeFinding() { this.held = null; this.sel = null; this.virtual = null; if (!this.drift) this._flyTo({ ...this.heroCam }, this.reduced ? 0 : 760); this._tip && (this._tip.style.opacity = "0"); }
 
   _finding() {
     const sel = this.sel; const m = this.nodes[sel.match];

@@ -16,6 +16,7 @@ function stats(arr) {
 }
 function histo(arr, lo, hi, bins) {
   const a = arr.filter((x) => x != null && isFinite(x));
+  if (!(hi > lo)) return [{ lo, hi, c: a.length }];   // no spread to divide into bins
   const w = (hi - lo) / bins, out = Array.from({ length: bins }, (_, i) => ({ lo: lo + i * w, hi: lo + (i + 1) * w, c: 0 }));
   for (const x of a) { let b = Math.floor((x - lo) / w); if (b < 0) b = 0; if (b >= bins) b = bins - 1; out[b].c++; }
   return out;
@@ -152,7 +153,6 @@ export class Cohort {
       for (let i = 0; i < this.nodes.length; i++) { const n = this.nodes[i]; if (n.pfy == null) continue; const k = n.cik + "|" + n.pfy; let a = m.get(k); if (!a) { a = []; m.set(k, a); } a.push(i); }
       this._allByKey = m;
     }
-    if (!this._tickers) { try { this._tickers = await fetch("./data/tickers.json").then((r) => r.json()); } catch (e) { this._tickers = {}; } }
     await ensureScores();
   }
 
@@ -160,7 +160,7 @@ export class Cohort {
     if (t) t.textContent = "building panel…";
     try {
       await this._ensurePanelDeps();
-      const rows = buildPanel(this._cohortKeys(), this._allByKey, this.nodes, companyScores, this._tickers);
+      const rows = buildPanel(this._cohortKeys(), this._allByKey, this.nodes, companyScores);
       if (!rows.length) { if (t) t.textContent = "no company-years"; return; }
       const nCompanies = new Set(rows.map((r) => r.cik)).size;
       const nScored = rows.filter((r) => r.m != null).length;

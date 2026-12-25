@@ -59,7 +59,7 @@ def export_panel(footnote_types: list[str] | None = None, sic_code: str | None =
     The priority tool. Returns company-year rows with a full identifier crosswalk so the data joins to
     Compustat/CRSP/WRDS with no manual matching: zero-padded CIK (universal join key), ticker,
     company_name, sic_code, sic_industry, accession - plus gvkey/cusip/permno as honest-EMPTY columns
-    (licensed; never fabricated; map from CIK via join_guidance). Also point-in-time filing dates,
+    (licensed; never fabricated; map from CIK via join_guidance). Also source filing dates,
     disclosure measures, financial screens (Beneish M + Dechow F, with components), and has_<type>
     availability flags. Missing values are null (NA) - never zero. Includes the data dictionary,
     join_guidance, suggested citation, sample-selection note, and honesty caveats.
@@ -76,7 +76,9 @@ def export_panel(footnote_types: list[str] | None = None, sic_code: str | None =
                         distinctiveness=distinctiveness, score_filter=score_filter,
                         year_min=year_min, year_max=year_max)
     cap = max(1, min(int(max_rows), PANEL_HARD))
-    rows = build_panel(data, filtered_indices(data, spec))
+    # The filters pick company-years; like the site's buildPanel, measure every footnote of each one.
+    keys = {(data.nodes[i]["cik"], data.nodes[i].get("pfy")) for i in filtered_indices(data, spec)}
+    rows = build_panel(data, [i for i, n in enumerate(data.nodes) if (n["cik"], n.get("pfy")) in keys])
 
     n_obs = len(rows)
     n_companies = len({r["cik"] for r in rows})
@@ -98,7 +100,7 @@ def export_panel(footnote_types: list[str] | None = None, sic_code: str | None =
         "retrieval": _retrieval(),
         "caveats": honesty.PANEL,
         "missing_data_note": "Empty/null = NA (missing). NEVER interpret as zero. Critical for correct statistics.",
-        "point_in_time_note": "filing_date is when each company-year's measures became public; use it to avoid look-ahead bias. The cohort year filter is on filing year; fiscal_year is the period of report.",
+        "point_in_time_note": "filing_date is when the source 10-K was filed, not when the measures became available. Distinctiveness is retrospective (it uses the full snapshot, including later filings) and financial inputs may include later revisions, so aligning on filing_date alone does not remove look-ahead bias. The cohort year filter is on filing year; fiscal_year is the period of report.",
         "identifiers_note": honesty.IDENTIFIERS_NOTE,
         "join_guidance": honesty.JOIN_GUIDANCE,
         "suggested_citation": honesty.SUGGESTED_CITATION + f" (retrieved {_today()}).",
@@ -111,6 +113,7 @@ def export_panel(footnote_types: list[str] | None = None, sic_code: str | None =
             "A company-year ENTERS the sample if the cohort filters retained at least one footnote for "
             "that company in that fiscal year. Disclosure measures are computed over ALL footnotes of "
             "each retained company-year (the full disclosure profile, not only the filtered subset). "
+            "The research paper averages going-concern footnotes only, so its correlations differ from this export. "
             "Financial measures are the Beneish/Dechow screens for that exact company-fiscal-year, "
             "missing (NA) where inputs were insufficient.")
     return result

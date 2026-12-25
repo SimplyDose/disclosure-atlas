@@ -1,0 +1,45 @@
+// A stub page and a three-node bundle for booting the real main.js. Add a file name to `down` to fail its download.
+import { readFileSync } from 'node:fs';
+
+class El {
+  constructor() {
+    Object.assign(this, { value: '', textContent: '', innerHTML: '', hidden: false, options: [], selectedIndex: 0, offsetHeight: 0, scrollTop: 0, _on: {}, _cls: new Set(), _els: {} });
+    this.style = { setProperty() {} };
+    this.classList = { add: (c) => this._cls.add(c), remove: (c) => this._cls.delete(c), contains: (c) => this._cls.has(c),
+      toggle: (c, on) => (on ? this._cls.add(c) : this._cls.delete(c)) };
+  }
+  addEventListener(type, fn) { (this._on[type] ||= []).push(fn); }
+  dispatchEvent(e) { for (const fn of this._on[e.type] || []) fn(e); }
+  click() { this.dispatchEvent({ type: 'click', target: this }); }
+  querySelector(s) { return (this._els[s] ||= new El()); }
+  querySelectorAll() { return []; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }   // zero size: nothing is drawn
+  getContext() { return {}; }
+  get parentElement() { return (this._parent ||= new El()); }
+  contains() { return false; }
+  appendChild() {} setAttribute() {} getAttribute() { return null; } removeAttribute() {} focus() {} blur() {} select() {}
+}
+const ids = {};
+export const $ = (id) => (ids[id] ||= new El());
+$('typeSel').value = 'all'; $('simSlider').value = '0';
+export const win = new El();
+export const location = { hash: '', pathname: '/', search: '', origin: 'https://example.test' };
+Object.assign(globalThis, {
+  document: { getElementById: $, querySelector: () => null, querySelectorAll: () => [], createElement: () => new El(), documentElement: new El(), body: new El() },
+  window: Object.assign(win, { innerWidth: 1200, innerHeight: 800 }), location, history: { replaceState() {} },
+  localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => ({ matches: true }), ResizeObserver: class { observe() {} },
+  requestAnimationFrame: () => 0, cancelAnimationFrame() {}, Option: El,
+});
+
+const node = (i) => ({ i, name: `Company ${i}`, cik: String(i).padStart(10, '0'), t: 0, x: i, y: i, fd: '2020', pfy: 2020, tk: '', cmp: 0, dvi: 0, fog: 12, asl: 1, wc: 1, cwp: 1, fim: 12, dst: 0.1, dmd: 0.1, url: '' });
+const files = {
+  nodes: [0, 1, 2].map(node), neighbors: [[[1, 0.9]], [[0, 0.9]], []], findings: [], aaer: {}, scores: {}, tickers: { '0000000001': 'ONE' },
+  excerpts: { 0: 'First excerpt', 1: 'Second excerpt' },
+  manifest: JSON.parse(readFileSync(new URL('../public/data/manifest.json', import.meta.url))),
+};
+export const down = new Set();
+globalThis.fetch = async (url) => {
+  const name = url.match(/([a-z]+)\.\w+$/)[1];
+  return { ok: !down.has(name), status: down.has(name) ? 503 : 200, json: async () => files[name], arrayBuffer: async () => new ArrayBuffer(3 * 384) };
+};
+export const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
