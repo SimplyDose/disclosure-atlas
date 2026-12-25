@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { ensureChanges } from '../src/changes.js';
 
 class El {
   constructor() {
@@ -60,8 +61,36 @@ test('a shared cohort link replaces the filters already set on the page', () => 
   $('resetBtn').click();
 });
 
-test('footnote-level exports carry the ticker the bundle has for a company', async () => {
+// Runs while excerpts.json and scores.json fail, then again once they are back.
+test('a failed download is reported, not shown as missing data, and is retried', async () => {
+  const { profile, cohort } = win.__atlas;
+  const body = $('panelBody');
+  engine.selectIndex(0); await settle();
+  assert.match(body.innerHTML, /excerpt could not be loaded/i);
+  assert.match(body.innerHTML, /Financial screens could not be loaded/);
+  assert.doesNotMatch(body.innerHTML, /No financial screens for this company/);
+  await assert.rejects(cohort.getRows());
+  profile.open('0000000001'); await settle();
+  assert.match($('profileBody').innerHTML, /could not be loaded/);
+  await profile.openCompare(0, 1, 0.9);
+  assert.match($('cmpStatus').textContent, /could not be loaded/);
+  assert.equal($('cmpResult').hidden, true);
   down.clear();
+  engine.selectIndex(0); await settle();
+  assert.match(body.innerHTML, /First excerpt/);
+  assert.match(body.innerHTML, /No financial screens for this company/);
+});
+
+test('a failed embeddings download is rejected and retried', async () => {
+  const { changes } = win.__atlas;
+  down.add('embeddings');
+  await assert.rejects(changes.paste.ensureEmbeddings(), /503/);
+  await assert.rejects(ensureChanges(changes.nodes, changes.paste));
+  down.clear();
+  assert.deepEqual(await ensureChanges(changes.nodes, changes.paste), []);
+});
+
+test('footnote-level exports carry the ticker the bundle has for a company', async () => {
   const { headers, getRows } = win.__atlas.cohort;
   const { rows } = await getRows();
   const col = headers.indexOf('ticker');

@@ -120,10 +120,17 @@ export class Intersect {
     if (k === "changeMin") this.crit.changeMin = +e.target.value;
     if (this.crit.change && !this._changesReady) {
       const list = this.body.querySelector("#ixList"); if (list) list.innerHTML = `<div class="caveat">loading embeddings to measure disclosure change…</div>`;
-      try { await ensureChanges(this.nodes, this.paste); this._changesReady = true; } catch (err) { /* leave unready */ }
+      try { await ensureChanges(this.nodes, this.paste); this._changesReady = true; } catch (err) { return this._failed(); }
     }
-    if ((this.crit.m || true)) { try { await ensureScores(); } catch (err) { /* components optional */ } }
+    try { await ensureScores(); } catch (err) { return this._failed(); }
     this._renderResults();
+  }
+
+  _failed() {
+    this._view = [];
+    const list = this.body.querySelector("#ixList"), cnt = this.body.querySelector("#ixCount");
+    if (cnt) cnt.textContent = "";
+    if (list) list.innerHTML = `<div class="caveat">A data file could not be loaded, so matches were not computed. Change a measure to try again.</div>`;
   }
 
   _measureLine(k, v) { return `<div class="ix-m"><span class="ix-m-k mono">${k}</span><span class="ix-m-v">${v}</span></div>`; }

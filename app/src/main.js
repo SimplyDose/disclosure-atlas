@@ -28,7 +28,7 @@ function canvasSupported(cv) { try { return !!(cv.getContext && cv.getContext("2
 async function boot() {
   const cv = $("cv");
   let nodes, neighbors, findings, aaer, manifest, tickers;
-  let excerpts = {};
+  let excerpts = null;   // null until excerpts.json has loaded
   try {
     // Load render-critical data upfront; defer the large excerpts file (~50 MB) so the corpus map
     // paints fast. Excerpts are needed only when a finding opens / BM25 runs — lazy-loaded below.
@@ -46,7 +46,7 @@ async function boot() {
   let _excerptsP = null;
   const ensureExcerpts = () => _excerptsP || (_excerptsP = loadJSON("./data/excerpts.json").then((d) => {
     excerpts = d; panel.setExcerpts(d); return d;   // panel is defined by the time this resolves
-  }).catch(() => ({})));
+  }).catch((e) => { _excerptsP = null; throw e; }));   // the next caller retries
 
   // stats
   $("statTotal").textContent = manifest.count.toLocaleString("en-US");
@@ -93,8 +93,8 @@ async function boot() {
       onCompany: (cik) => { if (profile) profile.open(cik); } }
   );
   updateShortlistCount();
-  ensureExcerpts();   // kick off the lazy excerpts load in the background right away
-  ensureScores();     // and the financial-quality scores bundle (Chapter E)
+  ensureExcerpts().catch(() => {});   // kick off the lazy excerpts load in the background right away
+  ensureScores().catch(() => {});     // and the financial-quality scores bundle (Chapter E)
 
   const hero = $("hero"), readout = $("readout");
   let currentQuery = null; // {type:'node',idx} | {type:'vec',vec} — drives bulk-export similarity
@@ -111,7 +111,7 @@ async function boot() {
       panel.open();
       // excerpts + financial scores are lazy; render once both are available (usually cached).
       // Open first so the panel animates in; render fills excerpts/complexity/financials when ready.
-      Promise.all([ensureExcerpts(), ensureScores()]).then(() => panel.render(f));
+      Promise.allSettled([ensureExcerpts(), ensureScores()]).then(() => panel.render(f));
     },
   });
   const setHash = (v) => { try { history.replaceState(null, "", location.pathname + location.search + (v ? "#" + v : "")); } catch (e) {} };
@@ -121,8 +121,13 @@ async function boot() {
   // For a change event, pass the precomputed cosine so the shown number matches the ranked magnitude
   // exactly (no re-embed); otherwise fall back to re-embedding the two texts.
   const openCompare = async (idxA, idxB, cos) => {
-    await ensureExcerpts();
+    const loaded = await ensureExcerpts().catch(() => null);
     document.querySelectorAll(".modal.is-open").forEach((m) => setModal(m, false));
+    if (!loaded) {
+      $("cmpA").value = $("cmpB").value = ""; $("cmpResult").hidden = true;
+      $("cmpStatus").textContent = "The excerpts could not be loaded. Close this and try again.";
+      setModal($("compareModal"), true); return;
+    }
     $("cmpA").value = excerpts[String(idxA)] || ""; $("cmpB").value = excerpts[String(idxB)] || "";
     setModal($("compareModal"), true);
     if (cos != null && isFinite(cos)) {
@@ -337,7 +342,7 @@ async function boot() {
       const b = await buildFilteredRows(); if (!b) return;
       if (kind === "xlsx") await downloadXLSX(b.base + ".xlsx", "filtered", BULK_HEADERS, b.rows);
       else downloadCSV(b.base + ".csv", BULK_HEADERS, b.rows);
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); btn.textContent = "export failed"; await new Promise((r) => setTimeout(r, 2400)); }
     finally { btn.disabled = false; btn.innerHTML = label; updateBulkCount(); }
   });
   wireBulk($("bulkCsv"), "csv");
@@ -483,7 +488,7 @@ async function boot() {
   $("shortlistBtn").addEventListener("click", () => { renderShortlist(); setModal(shortlistModal, true); });
   $("shortlistClose").addEventListener("click", () => setModal(shortlistModal, false));
   $("slClear").addEventListener("click", () => { shortlist.clear(); renderShortlist(); });
-  $("slCsv").addEventListener("click", async () => { if (!shortlist.ids.length) return; await ensureScores(); downloadCSV("disclosure-atlas_shortlist_" + shortlist.ids.length + "rows.csv", SL_HEADERS, slRows()); });
+  $("slCsv").addEventListener("click", async () => { if (!shortlist.ids.length) return; $("slStatus").textContent = ""; try { await ensureScores(); downloadCSV("disclosure-atlas_shortlist_" + shortlist.ids.length + "rows.csv", SL_HEADERS, slRows()); } catch (e) { $("slStatus").textContent = "failed"; } });
   $("slXlsx").addEventListener("click", async () => { if (!shortlist.ids.length) return; $("slStatus").textContent = "building…"; try { await ensureScores(); await downloadXLSX("disclosure-atlas_shortlist_" + shortlist.ids.length + "rows.xlsx", "shortlist", SL_HEADERS, slRows()); $("slStatus").textContent = ""; } catch (e) { $("slStatus").textContent = "failed"; } });
 
   // resizable finding panel — drag the left edge (or arrow keys); width remembered client-side only

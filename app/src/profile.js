@@ -37,7 +37,8 @@ export class Profile {
 
   open(cik) {
     if (!this.byCik.has(cik)) return false;
-    ensureScores().then(() => { this.cik = cik; this.selYear = null; this._render(); this.setModal(this.modal, true); this.body.scrollTop = 0; this.setHash("c=" + cik); });
+    ensureScores().then(() => { this.cik = cik; this.selYear = null; this._render(); this.setModal(this.modal, true); this.body.scrollTop = 0; this.setHash("c=" + cik); },
+      () => { this.body.innerHTML = `<div class="ch-head"><div class="ch-title mono">COMPANY PROFILE</div><button class="icon-btn mono" data-pf="close" type="button" aria-label="Close">✕</button></div><div class="ch-pad"><div class="caveat">Financial scores could not be loaded. Close this and open the company again to retry.</div></div>`; this.setModal(this.modal, true); });
     return true;
   }
   close() { this.setModal(this.modal, false); this.setHash(""); }

@@ -36,7 +36,7 @@ export class Panel {
   }
 
   setExcerpts(d) { this.excerpts = d; this.bm25 = new BM25(); }  // lazy-loaded; reset BM25 to rebuild
-  _excerpt(idx) { return idx >= 0 ? (this.excerpts[String(idx)] || "") : ""; }
+  _excerpt(idx) { return idx >= 0 ? (this.excerpts?.[String(idx)] || "") : ""; }   // excerpts is null until loaded
   _aaerLabel(cik) {
     const list = this.aaer[cik] || this.aaer[String(parseInt(cik, 10)).padStart(10, "0")] || [];
     if (!list.length) return "SEC enforcement history on record";
@@ -58,6 +58,7 @@ export class Panel {
     if (!this.showBaseline) return `<button class="kw-toggle mono" data-act="kw" type="button" aria-pressed="false">≈ show keyword baseline (BM25)</button>`;
     const qtext = this._queryText(f);
     let html = `<button class="kw-toggle is-on mono" data-act="kw" type="button" aria-pressed="true">≈ hide keyword baseline (BM25)</button>`;
+    if (!this.excerpts) { return html + `<p class="caveat">Excerpts could not be loaded. Reopen this finding to try again.</p>`; }
     if (!qtext) { return html + `<p class="caveat">No query text available for a keyword comparison.</p>`; }
     this._ensureBM25();
     const kw = this.bm25.scoreQuery(qtext, 10, f.query.pasted ? null : f.query.cik);
@@ -136,8 +137,9 @@ export class Panel {
       ? { label: both ? "ENFORCEMENT HISTORY · BOTH PARTIES" : ("ENFORCEMENT HISTORY · " + this._aaerLabel(f.query.enforced ? f.query.cik : f.match.cik)), border: "#E0A04A55", bg: "#E0A04A12", dot: "#E0A04A", glow: "#E0A04A80", text: "#E0A04A" }
       : { label: "NO ENFORCEMENT ON RECORD", border: "#1E2A38", bg: "transparent", dot: "#3A4656", glow: "#00000000", text: "#9AA7B6" };
     const expl = this._explanation(f);
-    const qExcerpt = f.query.pasted ? (f.query.excerpt || "—") : this._excerpt(f.query.idx);
-    const mExcerpt = this._excerpt(f.match.idx);
+    const shown = (idx) => (this.excerpts ? this._excerpt(idx) : "This excerpt could not be loaded. Reopen this finding to try again.");
+    const qExcerpt = f.query.pasted ? (f.query.excerpt || "—") : shown(f.query.idx);
+    const mExcerpt = shown(f.match.idx);
     const qTag = f.query.pasted ? "PASTED" : TYPE_TAG[f.query.type];
 
     const nbRows = f.neighbors.map((nb) => {
@@ -251,10 +253,10 @@ export class Panel {
     return rows;
   }
   async _export(f, kind) {
-    await ensureScores();   // financial-score columns come from the lazy scores bundle
-    const rows = this._findingRows(f);
     const base = (f.query.pasted ? "pasted-disclosure" : (f.query.idx >= 0 ? this.nodes[f.query.idx].name : "finding")).replace(/[^a-z0-9]+/gi, "-").toLowerCase().slice(0, 40);
     try {
+      await ensureScores();   // financial-score columns come from the lazy scores bundle
+      const rows = this._findingRows(f);
       if (kind === "xlsx") { this._toast("building xlsx…"); await downloadXLSX("disclosure-atlas_" + base + ".xlsx", "finding", FINDING_HEADERS, rows); this._toast("XLSX exported · " + rows.length + " rows"); }
       else { downloadCSV("disclosure-atlas_" + base + ".csv", FINDING_HEADERS, rows); this._toast("CSV exported · " + rows.length + " rows"); }
     } catch (e) { console.error(e); this._toast("export failed"); }

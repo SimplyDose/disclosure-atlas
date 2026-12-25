@@ -33,7 +33,9 @@ export class PasteSearch {
     // embeddings.bin ships as int8 (L2-normalized vectors quantized x127) — ~36 MB instead of
     // 145 MB at 94k, well under the 100 MB/file host limit, with negligible cosine error.
     // Dequantize on use via INV (= 1/127); query vectors are float unit vectors.
-    const buf = await (await fetch("./data/embeddings.bin")).arrayBuffer();
+    const res = await fetch("./data/embeddings.bin");
+    if (!res.ok) throw new Error("embeddings.bin " + res.status);
+    const buf = await res.arrayBuffer();
     const arr = new Int8Array(buf);
     if (arr.length !== this.nodes.length * DIM) {
       console.warn("embeddings.bin length mismatch", arr.length, this.nodes.length * DIM);
