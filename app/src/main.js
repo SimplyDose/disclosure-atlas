@@ -16,35 +16,33 @@ import { Corr } from "./correlation.js";
 import { Screen } from "./screen.js";
 import { XWALK_HEADERS, xwalkCells } from "./identifiers.js";
 import { ImportCode } from "./importcode.js";
+import { loadJSON, entries, whole } from "./parts.js";
+import { unpackNodes } from "./columns.js";
 import { renderMethodsHTML, buildMethodsMD } from "./methods.js";
 
 const $ = (id) => document.getElementById(id);
 const TYPE_FULL = { 0: "revenue recognition", 1: "going concern", 2: "related-party", 3: "critical audit matter", 4: "MD&A", 5: "risk factors" };
-
-async function loadJSON(p) { const r = await fetch(p); if (!r.ok) throw new Error("fetch " + p + " " + r.status); return r.json(); }
 
 function canvasSupported(cv) { try { return !!(cv.getContext && cv.getContext("2d")); } catch (e) { return false; } }
 
 async function boot() {
   const cv = $("cv");
   let nodes, findings, aaer, manifest, tickers;
-  let excerpts = null;   // null until excerpts.json has loaded
+  const excerpts = {};   // the ones loaded so far
   const loadFailed = (e) => { document.body.innerHTML = '<div style="color:#9AA7B6;font-family:monospace;padding:40px">Could not load the dataset. ' + e.message + "</div>"; };
   try {
-    // Load render-critical data upfront; the neighbor lists and the large excerpts file follow so the
-    // corpus map paints fast. Both are needed only once a finding opens — loaded below.
+    // Load render-critical data upfront; the neighbor lists follow so the corpus map paints fast.
     [nodes, findings, aaer, manifest, tickers] = await Promise.all([
-      loadJSON("./data/nodes.json"),
-      loadJSON("./data/findings.json"), loadJSON("./data/aaer.json"), loadJSON("./data/manifest.json"),
-      loadJSON("./data/tickers.json").catch(() => null),   // optional: the page works without tickers
+      loadJSON("nodes.columns.json").then(unpackNodes),
+      loadJSON("findings.json"), loadJSON("aaer.json"), loadJSON("manifest.json"),
+      loadJSON("tickers.json").catch(() => null),   // optional: the page works without tickers
     ]);
     for (const n of nodes) n.tk = tickers ? tickers[n.cik] || "" : "ticker not loaded";   // nodes.json ships tickers blank
   } catch (e) { loadFailed(e); return; }
-  // lazy excerpts loader (cached promise); kicked off right after the neighbor lists
-  let _excerptsP = null;
-  const ensureExcerpts = () => _excerptsP || (_excerptsP = loadJSON("./data/excerpts.json").then((d) => {
-    excerpts = d; panel.setExcerpts(d); return d;   // panel is defined by the time this resolves
-  }).catch((e) => { _excerptsP = null; throw e; }));   // the next caller retries
+  const ensureExcerpts = async (idxs) => {
+    const missing = idxs.filter((i) => !(i in excerpts));
+    if (missing.length) Object.assign(excerpts, await entries("excerpts", missing));
+  };
 
   // stats
   $("statTotal").textContent = manifest.count.toLocaleString("en-US");
@@ -63,8 +61,8 @@ async function boot() {
   const featuredMap = {};
   for (const f of findings) { const k = f.qi < f.mi ? f.qi + "_" + f.mi : f.mi + "_" + f.qi; featuredMap[k] = f.explanation; }
 
-  // graceful degradation: no canvas -> list view of featured findings (excerpts are lazy)
-  if (!canvasSupported(cv)) { excerpts = await loadJSON("./data/excerpts.json").catch(() => ({})); renderFallback(findings, nodes, excerpts, aaer); return; }
+  // graceful degradation: no canvas -> list view of featured findings
+  if (!canvasSupported(cv)) { renderFallback(findings, nodes); return; }
 
   // modal open/close via `inert` (hides from AT + blocks focus, no aria-hidden focus trap)
   const setModal = (m, open) => {
@@ -94,12 +92,15 @@ async function boot() {
 
   const hero = $("hero"), readout = $("readout");
   let currentQuery = null; // {type:'node',idx} | {type:'vec',vec} — drives bulk-export similarity
+  let _shown = 0;   // which selection the panel is loading for
   const engine = new Constellation(cv, { nodes, findings }, {
-    onHold: () => {   // clicked before the neighbor lists arrived: show it is loading; closing the panel cancels
+    covered: () => !!document.querySelector(".modal.is-open"),
+    onHold: (idxs) => {   // clicked before the neighbor lists arrived: fetch the ones it needs; closing the panel cancels
       if (engine.drift) closeDrift();
       hero.classList.add("is-hidden");
       $("panelBody").innerHTML = '<p class="modal-help" role="status">Loading the comparison…</p>';
       panel.open();
+      entries("neighbors", idxs).then((rows) => engine.addRows(rows)).catch(() => {});   // the full lists are on their way too
     },
     onSelect: (f) => {
       if (engine.drift) closeDrift();   // a new finding clears any active drift trail
@@ -112,16 +113,15 @@ async function boot() {
       // a held finding already has its panel open; if another view is on top by now, keep its focus, and its link if it has one
       if (!engine.held || !document.querySelector("#methodsModal.is-open, #profileModal.is-open")) setHash(f.virtual ? "" : ("f=" + f.query.idx + "." + f.match.idx));
       if (!engine.held) panel.open();
-      // excerpts + financial scores are lazy; render once both are available (usually cached).
+      // excerpts + financial scores are lazy; render once both are available, unless another finding was opened since.
       // Open first so the panel animates in; render fills excerpts/complexity/financials when ready.
-      Promise.allSettled([ensureExcerpts(), ensureScores()]).then(() => panel.render(f));
+      const turn = ++_shown;
+      Promise.allSettled([ensureExcerpts([f.query.idx, f.match.idx].filter((i) => i >= 0)), ensureScores()]).then(() => { if (turn === _shown) panel.render(f); });
     },
   });
-  const neighborsReady = loadJSON("./data/neighbors.json");
-  neighborsReady.then((nb) => {
+  whole.neighbors().then((nb) => {
     engine.setNeighbors(nb);
-    ensureExcerpts().catch(() => {});   // then the excerpts in the background
-    ensureScores().catch(() => {});     // and the financial-quality scores bundle (Chapter E)
+    ensureScores().catch(() => {});   // then the financial-quality scores bundle in the background (Chapter E)
   }, loadFailed);
   const setHash = (v) => { try { history.replaceState(null, "", location.pathname + location.search + (v ? "#" + v : "")); } catch (e) {} };
   engine.setTip($("tip"), $("tipName"), $("tipMeta"));
@@ -130,7 +130,7 @@ async function boot() {
   // For a change event, pass the precomputed cosine so the shown number matches the ranked magnitude
   // exactly (no re-embed); otherwise fall back to re-embedding the two texts.
   const openCompare = async (idxA, idxB, cos) => {
-    const loaded = await ensureExcerpts().catch(() => null);
+    const loaded = await ensureExcerpts([idxA, idxB]).then(() => true, () => false);
     document.querySelectorAll(".modal.is-open").forEach((m) => setModal(m, false));
     if (!loaded) {
       $("cmpA").value = $("cmpB").value = ""; $("cmpResult").hidden = true;
@@ -149,7 +149,7 @@ async function boot() {
   };
   // COMPANY PROFILE — unified two-pillar view; reached from any company name (panel) or #c=CIK
   profile = new Profile({
-    modal: $("profileModal"), body: $("profileBody"), setModal, nodes, neighborsReady, aaer, setHash, paste, openCompare,
+    modal: $("profileModal"), body: $("profileBody"), setModal, nodes, neighborRows: (idxs) => entries("neighbors", idxs), aaer, setHash, paste, openCompare,
     onOpenFinding: (i) => engine.selectIndex(i),
     exporters: { downloadCSV, downloadXLSX, downloadText },
   });
@@ -588,7 +588,7 @@ async function boot() {
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 
-function renderFallback(findings, nodes, excerpts, aaer) {
+function renderFallback(findings, nodes) {
   $("listFallback").hidden = false;
   const wrap = $("fallbackList");
   wrap.innerHTML = findings.map((f) => {

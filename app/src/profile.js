@@ -4,7 +4,7 @@
 // component breakdowns on demand). Descriptive/comparative only — academic screens, never "our
 // risk score", no guilt-implying treatment. Reuses existing computed data; no new ingestion.
 import { ensureScores, companyScores, yearTilesHTML, scoreCells, SCORE_HEADERS, M_THRESHOLD, PILLAR_NOTE } from "./scores.js";
-import { ensureChanges, timelineHTML } from "./changes.js";
+import { companyChanges, timelineHTML } from "./changes.js";
 
 const TYPE_FULL = { 0: "Revenue recognition", 1: "Going concern", 2: "Related-party transactions", 3: "Critical audit matter", 4: "MD&A", 5: "Risk factors" };
 const TYPE_TAG = { 0: "REV-REC", 1: "GOING CONCERN", 2: "RELATED-PARTY", 3: "CAM", 4: "MD&A", 5: "RISK FACTORS" };
@@ -22,7 +22,7 @@ function pctileOf(v, a) { if (!a.length) return null; let c = 0; for (const x of
 function ord(n) { const v = n % 100, s = ["th", "st", "nd", "rd"]; return n + (s[(v - 20) % 10] || s[v] || s[0]); }   // 1st/2nd/3rd/4th…
 
 export class Profile {
-  // deps: { modal, body, setModal, nodes, neighborsReady, aaer, onOpenFinding(idx), setHash, exporters:{downloadCSV,downloadXLSX,downloadText} }
+  // deps: { modal, body, setModal, nodes, neighborRows(idxs), aaer, onOpenFinding(idx), setHash, exporters:{downloadCSV,downloadXLSX,downloadText} }
   constructor(deps) {
     Object.assign(this, deps);
     this.byCik = new Map();
@@ -37,7 +37,8 @@ export class Profile {
 
   open(cik) {
     if (!this.byCik.has(cik)) return false;
-    Promise.all([this.neighborsReady, ensureScores()]).then(([neighbors]) => { this.neighbors = neighbors; this.cik = cik; this.selYear = null; this._render(); this.setModal(this.modal, true); this.body.scrollTop = 0; this.setHash("c=" + cik); },   // if the neighbor lists fail, boot replaces the page with the load error
+    const turn = this._turn = (this._turn || 0) + 1;   // a company opened later wins, whichever loads first
+    Promise.all([this.neighborRows(this.byCik.get(cik)), ensureScores()]).then(([neighbors]) => { if (turn !== this._turn) return; this.neighbors = neighbors; this.cik = cik; this.selYear = null; this._render(); this.setModal(this.modal, true); this.body.scrollTop = 0; this.setHash("c=" + cik); },   // if the neighbor lists fail, boot replaces the page with the load error
       () => { this.body.innerHTML = `<div class="ch-head"><div class="ch-title mono">COMPANY PROFILE</div><button class="icon-btn mono" data-pf="close" type="button" aria-label="Close">✕</button></div><div class="ch-pad"><div class="caveat">Financial scores could not be loaded. Close this and open the company again to retry.</div></div>`; this.setModal(this.modal, true); });
     return true;
   }
@@ -191,9 +192,9 @@ export class Profile {
 
   async _fillTimeline() {
     if (!this.paste) return;
-    const cik = this.cik;
-    try { await ensureChanges(this.nodes, this.paste); } catch (e) { const w = this.body.querySelector("#pfTlWrap"); if (w && this.cik === cik) w.innerHTML = `<div class="caveat">Embeddings unavailable, so the change timeline was not computed.</div>`; return; }
-    const w = this.body.querySelector("#pfTlWrap"); if (w && this.cik === cik) w.innerHTML = timelineHTML(cik);
+    const cik = this.cik; let evs;
+    try { evs = await companyChanges(this.nodes, this.byCik.get(cik), this.paste); } catch (e) { const w = this.body.querySelector("#pfTlWrap"); if (w && this.cik === cik) w.innerHTML = `<div class="caveat">Embeddings unavailable, so the change timeline was not computed.</div>`; return; }
+    const w = this.body.querySelector("#pfTlWrap"); if (w && this.cik === cik) w.innerHTML = timelineHTML(evs);
   }
 
   _financialHTML() {

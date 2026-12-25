@@ -2,10 +2,40 @@
 // build the index (transformers.js, CLS pooling + L2 normalize to match fastembed), then cosine
 // against the packed embeddings. $0, no API call, text never leaves the machine.
 
+import { readBytes } from "./parts.js";
+
 const TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3";
 const MODEL = "Xenova/bge-small-en-v1.5";
 const DIM = 384;
 const INV = 1 / 127;   // int8 dequantization scale for the shipped embeddings.bin
+
+// mean pairwise cosine of the given nodes, computed in O(N·dim) from the int8 buffer:
+//   Σ_{i≠j} u_i·u_j = ‖Σ u_i‖² − Σ‖u_i‖²  ;  mean = that / (n²−n)
+export function meanPairwise(idxs, raw) {
+  if (idxs.length < 2) return null;
+  const S = new Float64Array(DIM); let diag = 0;
+  for (const i of idxs) { const off = i * DIM; for (let k = 0; k < DIM; k++) { const v = raw[off + k] * INV; S[k] += v; diag += v * v; } }
+  let ss = 0; for (let k = 0; k < DIM; k++) ss += S[k] * S[k];
+  const n = idxs.length;
+  return (ss - diag) / (n * n - n);
+}
+
+// ascending node indices -> at most `max` [from, to) runs, split at the widest gaps
+export function rowRuns(idxs, max = 128) {
+  const gaps = idxs.slice(1).map((v, k) => v - idxs[k]).sort((a, b) => b - a);
+  const cut = Math.max(8, gaps[max - 1] || 0), runs = [];
+  for (const i of idxs) {
+    const last = runs[runs.length - 1];
+    if (last && i - last[1] < cut) last[1] = i + 1; else runs.push([i, i + 1]);
+  }
+  return runs;
+}
+
+const countRows = (runs) => runs.reduce((s, [a, b]) => s + b - a, 0);
+
+// Row order of embeddings.grouped.bin, a copy of embeddings.bin sorted by footnote type and filing year.
+// Node order keeps a company together but spreads one type or one year over the whole file.
+export const groupedOrder = (nodes) => [...nodes.keys()].sort((a, b) => nodes[a].t - nodes[b].t || nodes[a].fd - nodes[b].fd || a - b);
 
 export class PasteSearch {
   constructor(nodes) {
@@ -42,6 +72,27 @@ export class PasteSearch {
     }
     this._emb = arr;
     return arr;
+  }
+
+  // The int8 buffer with at least these rows (ascending) filled in. Every other row may still be zero.
+  async ensureRows(idxs) {
+    if (this._emb) return this._emb;
+    const n = this.nodes.length, buf = this._rows || (this._rows = new Int8Array(n * DIM)), have = this._have || (this._have = new Uint8Array(n));
+    const need = idxs.filter((i) => !have[i]);
+    let file = "embeddings.bin", runs = rowRuns(need), order = null;
+    if (countRows(runs) > 10000) {   // over 4 MB: see if the grouped copy needs less
+      const grouped = groupedOrder(this.nodes), slot = new Uint32Array(n); grouped.forEach((i, s) => { slot[i] = s; });
+      const r = rowRuns(need.map((i) => slot[i]).sort((a, b) => a - b));
+      if (countRows(r) < countRows(runs)) { file = "embeddings.grouped.bin"; runs = r; order = grouped; }
+    }
+    if (countRows(runs) > n * 0.75) return this._ensureEmbeddings();   // nearly all of it: keep the whole file
+    try {
+      await Promise.all(runs.map(async ([a, b]) => {
+        const rows = new Int8Array(await readBytes(file, a * DIM, b * DIM, n * DIM));
+        for (let s = a; s < b; s++) { const i = order ? order[s] : s; buf.set(rows.subarray((s - a) * DIM, (s - a + 1) * DIM), i * DIM); have[i] = 1; }
+      }));
+    } catch (e) { return this._ensureEmbeddings(); }
+    return buf;
   }
 
   async embed(text, onStatus) {
