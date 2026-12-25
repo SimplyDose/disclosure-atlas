@@ -27,22 +27,20 @@ function canvasSupported(cv) { try { return !!(cv.getContext && cv.getContext("2
 
 async function boot() {
   const cv = $("cv");
-  let nodes, neighbors, findings, aaer, manifest, tickers;
+  let nodes, findings, aaer, manifest, tickers;
   let excerpts = null;   // null until excerpts.json has loaded
+  const loadFailed = (e) => { document.body.innerHTML = '<div style="color:#9AA7B6;font-family:monospace;padding:40px">Could not load the dataset. ' + e.message + "</div>"; };
   try {
-    // Load render-critical data upfront; defer the large excerpts file (~50 MB) so the corpus map
-    // paints fast. Excerpts are needed only when a finding opens / BM25 runs — lazy-loaded below.
-    [nodes, neighbors, findings, aaer, manifest, tickers] = await Promise.all([
-      loadJSON("./data/nodes.json"), loadJSON("./data/neighbors.json"),
+    // Load render-critical data upfront; the neighbor lists and the large excerpts file follow so the
+    // corpus map paints fast. Both are needed only once a finding opens — loaded below.
+    [nodes, findings, aaer, manifest, tickers] = await Promise.all([
+      loadJSON("./data/nodes.json"),
       loadJSON("./data/findings.json"), loadJSON("./data/aaer.json"), loadJSON("./data/manifest.json"),
       loadJSON("./data/tickers.json").catch(() => null),   // optional: the page works without tickers
     ]);
     for (const n of nodes) n.tk = tickers ? tickers[n.cik] || "" : "ticker not loaded";   // nodes.json ships tickers blank
-  } catch (e) {
-    document.body.innerHTML = '<div style="color:#9AA7B6;font-family:monospace;padding:40px">Could not load the dataset. ' + e.message + "</div>";
-    return;
-  }
-  // lazy excerpts loader (cached promise); kicked off immediately so it's usually ready by first click
+  } catch (e) { loadFailed(e); return; }
+  // lazy excerpts loader (cached promise); kicked off right after the neighbor lists
   let _excerptsP = null;
   const ensureExcerpts = () => _excerptsP || (_excerptsP = loadJSON("./data/excerpts.json").then((d) => {
     excerpts = d; panel.setExcerpts(d); return d;   // panel is defined by the time this resolves
@@ -93,12 +91,16 @@ async function boot() {
       onCompany: (cik) => { if (profile) profile.open(cik); } }
   );
   updateShortlistCount();
-  ensureExcerpts().catch(() => {});   // kick off the lazy excerpts load in the background right away
-  ensureScores().catch(() => {});     // and the financial-quality scores bundle (Chapter E)
 
   const hero = $("hero"), readout = $("readout");
   let currentQuery = null; // {type:'node',idx} | {type:'vec',vec} — drives bulk-export similarity
-  const engine = new Constellation(cv, { nodes, neighbors, findings }, {
+  const engine = new Constellation(cv, { nodes, findings }, {
+    onHold: () => {   // clicked before the neighbor lists arrived: show it is loading; closing the panel cancels
+      if (engine.drift) closeDrift();
+      hero.classList.add("is-hidden");
+      $("panelBody").innerHTML = '<p class="modal-help" role="status">Loading the comparison…</p>';
+      panel.open();
+    },
     onSelect: (f) => {
       if (engine.drift) closeDrift();   // a new finding clears any active drift trail
       hero.classList.add("is-hidden");
@@ -107,13 +109,20 @@ async function boot() {
       $("neighborCount").textContent = String(f.neighborCount);
       currentQuery = f.virtual ? (paste.lastQueryVec ? { type: "vec", vec: paste.lastQueryVec } : null) : { type: "node", idx: f.query.idx };
       // R1: shareable permalink for node-based findings (pasted text can't be encoded)
-      setHash(f.virtual ? "" : ("f=" + f.query.idx + "." + f.match.idx));
-      panel.open();
+      // a held finding already has its panel open; if another view is on top by now, keep its focus, and its link if it has one
+      if (!engine.held || !document.querySelector("#methodsModal.is-open, #profileModal.is-open")) setHash(f.virtual ? "" : ("f=" + f.query.idx + "." + f.match.idx));
+      if (!engine.held) panel.open();
       // excerpts + financial scores are lazy; render once both are available (usually cached).
       // Open first so the panel animates in; render fills excerpts/complexity/financials when ready.
       Promise.allSettled([ensureExcerpts(), ensureScores()]).then(() => panel.render(f));
     },
   });
+  const neighborsReady = loadJSON("./data/neighbors.json");
+  neighborsReady.then((nb) => {
+    engine.setNeighbors(nb);
+    ensureExcerpts().catch(() => {});   // then the excerpts in the background
+    ensureScores().catch(() => {});     // and the financial-quality scores bundle (Chapter E)
+  }, loadFailed);
   const setHash = (v) => { try { history.replaceState(null, "", location.pathname + location.search + (v ? "#" + v : "")); } catch (e) {} };
   engine.setTip($("tip"), $("tipName"), $("tipMeta"));
   const paste = new PasteSearch(nodes);   // also powers the lazy embeddings used by compare / cohort / change detection
@@ -140,7 +149,7 @@ async function boot() {
   };
   // COMPANY PROFILE — unified two-pillar view; reached from any company name (panel) or #c=CIK
   profile = new Profile({
-    modal: $("profileModal"), body: $("profileBody"), setModal, nodes, neighbors, aaer, setHash, paste, openCompare,
+    modal: $("profileModal"), body: $("profileBody"), setModal, nodes, neighborsReady, aaer, setHash, paste, openCompare,
     onOpenFinding: (i) => engine.selectIndex(i),
     exporters: { downloadCSV, downloadXLSX, downloadText },
   });
@@ -183,7 +192,7 @@ async function boot() {
   // search
   function runSearch() { const i = engine.findByText($("search").value); if (i >= 0) engine.selectIndex(i); }
   $("searchBtn").addEventListener("click", runSearch);
-  $("search").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
+  $("search").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runSearch(); } });   // or the same press clicks the newly focused close button
 
   // Presets open an existing featured pair with comparison notes.
   const firstByType = (t, enfPref) => {
@@ -543,8 +552,9 @@ async function boot() {
   window.__atlas.openMethods = openMethods;
 
   // keyboard
+  window.addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter" && e.target.tagName === "BUTTON") e.preventDefault(); });   // Enter held in the search box must not click the close button
   window.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || !cv.isConnected) return;   // the load error has replaced the page
     const open = document.querySelector(".modal.is-open");
     if (open) { setModal(open, false); setHash(""); }   // clear any overlay hash (#methods / #c=) on close, like the ✕ buttons
     else if ($("panel").classList.contains("is-open")) closeFinding();
@@ -554,6 +564,7 @@ async function boot() {
 
   // deep links: #demo opens a featured pair; #f=qi.mi restores a shared finding
   const applyHash = () => {
+    if (!cv.isConnected) return;   // the load error has replaced the page
     const h = (location.hash || "").replace(/^#/, "");
     if (h.toLowerCase() === "demo") { const f = firstByType(null, true); if (f) engine.selectPair(f.qi, f.mi); return; }
     const m = h.match(/^f=(\d+)\.(\d+)$/);

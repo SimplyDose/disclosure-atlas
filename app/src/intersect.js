@@ -124,9 +124,10 @@ export class Intersect {
   // Opening the view and changing a measure both load what the selected measures need first.
   async _update() {
     if (!this._selected()) return this._renderResults();
+    this._view = [];   // the CSV button must not export the old rows under the new measures
     if (this.crit.change && !this._changesReady) {
-      const list = this.body.querySelector("#ixList"); if (list) list.innerHTML = `<div class="caveat">loading embeddings to measure disclosure change…</div>`;
-      try { await ensureChanges(this.nodes, this.paste); this._changesReady = true; } catch (err) { return this._failed(); }
+      const list = this.body.querySelector("#ixList"), cnt = this.body.querySelector("#ixCount"); if (cnt) cnt.textContent = ""; if (list) list.innerHTML = `<div class="caveat">loading embeddings to measure disclosure change…</div>`;
+      try { await ensureChanges(this.nodes, this.paste); this._changesReady = true; } catch (err) { if (this.crit.change) return this._failed(); }
     }
     try { await ensureScores(); } catch (err) { return this._failed(); }
     this._renderResults();

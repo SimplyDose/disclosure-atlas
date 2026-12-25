@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 class El {
   constructor() {
-    Object.assign(this, { value: '', textContent: '', innerHTML: '', hidden: false, options: [], selectedIndex: 0, offsetHeight: 0, scrollTop: 0, _on: {}, _cls: new Set(), _els: {} });
+    Object.assign(this, { value: '', textContent: '', innerHTML: '', hidden: false, options: [], selectedIndex: 0, offsetHeight: 0, scrollTop: 0, isConnected: true, _on: {}, _cls: new Set(), _els: {} });
     this.style = { setProperty() {} };
     this.classList = { add: (c) => this._cls.add(c), remove: (c) => this._cls.delete(c), contains: (c) => this._cls.has(c),
       toggle: (c, on) => (on ? this._cls.add(c) : this._cls.delete(c)) };
