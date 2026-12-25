@@ -16,6 +16,7 @@ EMB = ROOT / "data" / "embeddings"
 import sys
 sys.path.insert(0, str(ROOT / "ingestion"))
 from db import connect  # noqa: E402
+from aaer_backtest import RowSim  # noqa: E402
 
 
 def cohens_d(a, b):
@@ -34,8 +35,9 @@ def separation(idx_enf, idx_cln, sims, label):
     intra, cross = [], []
     for i in idx_enf:
         others = idx_enf[idx_enf != i]
-        intra.append(sims[i, others].mean())
-        cross.append(sims[i, idx_cln].mean())
+        row = sims[i]
+        intra.append(row[others].mean())
+        cross.append(row[idx_cln].mean())
     intra, cross = np.array(intra), np.array(cross)
     d = cohens_d(intra, cross)
     print(f"  {label}: intra={intra.mean():.4f} cross={cross.mean():.4f} "
@@ -45,8 +47,7 @@ def separation(idx_enf, idx_cln, sims, label):
 def main():
     vecs = np.load(EMB / "embeddings.npy")
     meta = json.loads((EMB / "meta.json").read_text())
-    sims = vecs @ vecs.T
-    np.fill_diagonal(sims, -1.0)
+    sims = RowSim(vecs)
     cohort = np.array([m["cohort"] for m in meta])
     typ = np.array([m["type"] for m in meta])
     cik = np.array([m["cik"] for m in meta])

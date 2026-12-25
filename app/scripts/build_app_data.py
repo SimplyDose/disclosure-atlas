@@ -10,6 +10,7 @@ similarity, real pre-generated explanations. No fabrication (DECISIONS_LOG C16).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -35,13 +36,16 @@ def compute_neighbors_batched(vecs, ciks, n):
     """Top-K cross-company cosine neighbors without the N x N Gram matrix. Blocked matmul +
     per-row checkpoint so the (~1-2 h) build is resumable. Returns a list[n] of [[idx, score], ...]."""
     done = {}
-    if NB_CKPT.exists():
-        for ln in NB_CKPT.open():
+    # one checkpoint file per input, so scores from older embeddings are never resumed
+    key = hashlib.sha256(np.ascontiguousarray(vecs).tobytes() + "|".join(ciks).encode()).hexdigest()[:16]
+    ckpt = NB_CKPT.with_name(f"{NB_CKPT.stem}_{key}{NB_CKPT.suffix}")
+    if ckpt.exists():
+        for ln in ckpt.open():
             ln = ln.strip()
             if ln:
                 r = json.loads(ln); done[int(r["i"])] = r["nb"]
         print(f"  resuming neighbors from checkpoint: {len(done)}/{n} rows done")
-    f = NB_CKPT.open("a")
+    f = ckpt.open("a")
     over = min(NB_OVER, n)
     for s in range(0, n, NB_BATCH):
         e = min(s + NB_BATCH, n)

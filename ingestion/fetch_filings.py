@@ -44,6 +44,10 @@ _HEADERS = {
 }
 
 
+class NotFoundError(RuntimeError):
+    """SEC answered 404: the document does not exist, so retrying cannot help."""
+
+
 class SECClient:
     """Single rate-limited, caching SEC client. Use one instance per run."""
 
@@ -87,7 +91,10 @@ class SECClient:
                 resp = self.session.get(url, timeout=45)
                 self.stats["requests"] += 1
                 if resp.status_code == 200:
-                    cache_path.write_bytes(resp.content)
+                    # Rename into place: a kill mid-write must not leave a partial file that looks cached.
+                    part = cache_path.with_name(cache_path.name + ".part")
+                    part.write_bytes(resp.content)
+                    os.replace(part, cache_path)
                     return resp.content
                 if resp.status_code in (429, 500, 502, 503, 504):
                     self.stats["retries"] += 1
@@ -97,7 +104,8 @@ class SECClient:
                 # other 4xx (e.g. 404 Not Found, 403): permanent — surface immediately, no retry.
                 # RuntimeError is not a RequestException, so it escapes the loop at once.
                 self.stats["errors"] += 1
-                raise RuntimeError(f"SEC fetch {resp.status_code} (no retry): {url}")
+                error = NotFoundError if resp.status_code == 404 else RuntimeError
+                raise error(f"SEC fetch {resp.status_code} (no retry): {url}")
             except requests.RequestException as e:
                 last_exc = e
                 self.stats["retries"] += 1

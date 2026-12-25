@@ -16,7 +16,7 @@ from pathlib import Path
 
 from db import connect
 from db_financials import ensure_financials_schema, LINE_ITEMS
-from fetch_filings import SECClient
+from fetch_filings import NotFoundError, SECClient
 
 ROOT = Path(__file__).resolve().parent.parent
 PROC = ROOT / "data" / "processed"
@@ -167,9 +167,11 @@ def main() -> int:
     for i, cik in enumerate(todo, 1):
         try:
             facts = client.company_facts(cik)          # cache hit (no network for fetched CIKs)
-        except Exception:
+        except Exception as e:
+            print(f"  fetch failed {cik}: {e}", flush=True)
             no_cache += 1
-            pending_ckpt.append(cik)                    # no cache → mark done so we don't retry forever
+            if isinstance(e, NotFoundError):            # gone for good: mark done; anything else is retried
+                pending_ckpt.append(cik)
             continue
         rows = extract_company(facts)
         if rows:
