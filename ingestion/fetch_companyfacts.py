@@ -17,7 +17,7 @@ import json
 import sys
 from pathlib import Path
 
-from fetch_filings import SECClient
+from fetch_filings import NotFoundError, SECClient
 
 ROOT = Path(__file__).resolve().parent.parent
 PROC = ROOT / "data" / "processed"
@@ -58,16 +58,12 @@ def main() -> int:
                 _ = facts.get("facts", {}).get("us-gaap", {})
                 ckpt.write(cik + "\n"); ckpt.flush()
                 fetched += 1
-            except RuntimeError as e:
-                msg = str(e)
-                if "404" in msg or "Not Found" in msg:
-                    # company genuinely has no XBRL companyfacts (older/foreign/non-filer):
-                    # record as absent and CHECKPOINT it so we don't retry forever.
-                    absf.write(cik + "\n"); absf.flush()
-                    ckpt.write(cik + "\n"); ckpt.flush()
-                    absent += 1
-                else:
-                    skp.write(json.dumps({"cik": cik, "err": msg[:200]}) + "\n"); skp.flush()
+            except NotFoundError:
+                # company genuinely has no XBRL companyfacts (older/foreign/non-filer):
+                # record as absent and CHECKPOINT it so we don't retry forever.
+                absf.write(cik + "\n"); absf.flush()
+                ckpt.write(cik + "\n"); ckpt.flush()
+                absent += 1
             except Exception as e:
                 skp.write(json.dumps({"cik": cik, "err": str(e)[:200]}) + "\n"); skp.flush()
             if i % 100 == 0:

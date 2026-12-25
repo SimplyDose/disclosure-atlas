@@ -569,6 +569,10 @@ button { font-family: inherit; }
 #aboutBody strong { color: var(--ink-primary); font-weight: 600; }
 #aboutBody .k { font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: 1.6px; text-transform: uppercase; color: var(--accent-cool); display: block; margin-bottom: 7px; }
 
+.updated { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; max-width: 92vw; padding: 12px 18px; background: var(--field-base); border: 1px solid var(--accent-cool); border-radius: var(--r-md); color: var(--ink-primary); font-size: 13px; line-height: 1.5; box-shadow: var(--elev-2); }
+.updated[hidden] { display: none; }
+.updated a { color: var(--accent-cool); }
+
 /* list-view fallback */
 .fallback { position: absolute; inset: 0; overflow-y: auto; background: var(--field-void); z-index: 50; }
 .fallback-inner { max-width: 880px; margin: 0 auto; padding: 48px 28px; }

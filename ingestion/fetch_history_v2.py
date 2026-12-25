@@ -20,7 +20,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from fetch_filings import SECClient
+from fetch_filings import NotFoundError, SECClient
 from fetch_universe import candidate_urls, TENK_FORMS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -85,28 +85,33 @@ def main() -> int:
                 skp.write(json.dumps({"cik": cik, "stage": "filings", "err": str(e)[:200]}) + "\n"); skp.flush()
                 continue
             chosen = _newest_tenks(allf, N_PER_CO)
-            got = 0
+            rows, retry = [], False
             for f in chosen:
                 acc = f["accessionNumber"]
-                saved_url = None
+                saved_url, errors = None, []
                 for url in candidate_urls(cik, acc, f.get("primaryDocument")):
                     try:
                         client.get(url, subdir="filings"); saved_url = url; break
-                    except Exception:
-                        continue
+                    except Exception as e:
+                        errors.append(e)
                 if not saved_url:
+                    skp.write(json.dumps({"cik": cik, "stage": "document", "accession": acc,
+                                          "err": "; ".join(map(str, errors))[:400]}) + "\n"); skp.flush()
+                    retry |= not all(isinstance(e, NotFoundError) for e in errors)
                     continue
-                man.write(json.dumps({
+                rows.append(json.dumps({
                     "cik": cik, "name": name, "ticker": ticker, "sic": sic, "industry": industry,
                     "accession": acc, "form": f.get("form"), "filing_date": f.get("filingDate"),
                     "period": f.get("reportDate"), "sec_url": saved_url,
                     "primary_doc": f.get("primaryDocument") or "",
                 }) + "\n")
-                got += 1; filings_written += 1
-            man.flush()
+            if retry:
+                continue        # write nothing: the next run redoes this company from cache, without duplicates
+            man.writelines(rows); man.flush()
+            filings_written += len(rows)
             ckpt.write(cik + "\n"); ckpt.flush()           # checkpoint AFTER the company is done
             processed += 1
-            if got:
+            if rows:
                 with_10k += 1
             if processed % 25 == 0:
                 print(f"  processed={processed}/{len(todo)} with_10k={with_10k} "

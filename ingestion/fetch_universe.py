@@ -54,7 +54,7 @@ def pick_tenks(filings: list[dict], before: date | None) -> list[dict]:
         pre = [f for f in tenks if _d(f) < before]
         if pre:
             return pre[:N_PER_CO]
-        return tenks[:1] if tenks else []   # fallback: earliest-available signal
+        return tenks[-1:]   # none predate the action: the earliest available
     return tenks[:N_PER_CO]
 
 

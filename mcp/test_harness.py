@@ -176,6 +176,11 @@ def main():
     check("scores includes identifiers_note", "identifiers_note" in fs)
     fsc = S.get_financial_scores(footnote_types=["going_concern"], max_rows=50)
     check("scores cohort mode capped", fsc["mode"] == "cohort" and len(fsc["companies"]) <= 50)
+    fsy = S.get_financial_scores(footnote_types=["going_concern"], year_min=2020, year_max=2020)
+    filed_2020 = {(n["cik"], n["pfy"]) for n in data.nodes if n["t"] == 1 and str(n["fd"]) == "2020"}
+    listed = {(c["cik"], y["fiscal_year"]) for c in fsy["companies"] for y in c["years"]}
+    check("scores cohort year filter lists only fiscal years from the filings it kept",
+          listed and listed <= filed_2020 and all(c["years"] for c in fsy["companies"]))
 
     # ── 5. find_disclosure_changes ──
     section("5. find_disclosure_changes — ranked + not-a-red-flag caveat")

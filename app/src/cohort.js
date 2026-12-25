@@ -5,6 +5,8 @@
 import { buildPanel, buildPanelZip } from "./dataset.js";
 import { ensureScores, companyScores } from "./scores.js";
 import { downloadBlob } from "./exporters.js";
+import { meanPairwise } from "./paste.js";
+import { readIndex } from "./parts.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -35,13 +37,13 @@ const METHOD_NOTE = "Summary statistics describe the active cohort. Disclosure m
 
 export class Cohort {
   // deps: { modal, body, setModal, engine, paste, nodes, getRows, headers, exporters:{downloadCSV,downloadXLSX}, describe }
-  constructor(deps) { Object.assign(this, deps); this._baseline = null; this.body.addEventListener("click", (e) => this._onClick(e)); }
+  constructor(deps) { Object.assign(this, deps); this.body.addEventListener("click", (e) => this._onClick(e)); }
 
   open() {
     this.idxs = this.engine.filteredIndices();
     this._render();
     this.setModal(this.modal, true); this.body.scrollTop = 0;
-    // the embedding-clustering stat needs embeddings.bin (lazy) — fill it in progressively
+    // the embedding-clustering stat needs the cohort's embeddings (lazy) — fill it in progressively
     this._fillClustering();
   }
   close() { this.setModal(this.modal, false); }
@@ -172,32 +174,17 @@ export class Cohort {
 
   _kpi(v, k) { return `<div class="ch-kpi"><div class="ch-kpi-v mono">${esc(String(v))}</div><div class="ch-kpi-k mono">${esc(k)}</div></div>`; }
 
-  // mean pairwise cosine of a set of members, computed in O(N·dim) from the int8 buffer:
-  //   Σ_{i≠j} u_i·u_j = ‖Σ u_i‖² − Σ‖u_i‖²  ;  mean = that / (n²−n)
-  _meanPairwise(idxs, raw, dim, inv) {
-    if (idxs.length < 2) return null;
-    const S = new Float64Array(dim); let diag = 0;
-    for (const i of idxs) { const off = i * dim; for (let k = 0; k < dim; k++) { const v = raw[off + k] * inv; S[k] += v; diag += v * v; } }
-    let ss = 0; for (let k = 0; k < dim; k++) ss += S[k] * S[k];
-    const n = idxs.length;
-    return (ss - diag) / (n * n - n);
-  }
-
   async _fillClustering() {
-    const el0 = this.body.querySelector("#chCluster"); if (!el0) return;
-    try { await this.paste.ensureEmbeddings(); } catch (e) { const el = this.body.querySelector("#chCluster"); if (el) el.innerHTML = `<span class="caveat">Embeddings unavailable, so clustering was not computed.</span>`; return; }
-    const raw = this.paste.rawEmb, dim = this.paste.dim, inv = this.paste.inv;
-    if (!raw) return;
-    if (this._baseline == null) {
-      const all = Array.from({ length: this.nodes.length }, (_, i) => i);
-      this._baseline = this._meanPairwise(all, raw, dim, inv);
-    }
-    const coh = this._meanPairwise(this.idxs, raw, dim, inv);
-    const el = this.body.querySelector("#chCluster"); if (!el) return;
+    const idxs = this.idxs, el = this.body.querySelector("#chCluster"); if (!el) return;
+    let baseline, coh;
+    try {
+      baseline = (await readIndex()).meanSimilarity;   // the same calculation over all nodes, done at build time
+      coh = idxs.length === this.nodes.length ? baseline : meanPairwise(idxs, await this.paste.ensureRows(idxs));
+    } catch (e) { el.innerHTML = `<span class="caveat">Embeddings unavailable, so clustering was not computed.</span>`; return; }
     if (coh == null) { el.innerHTML = `<span class="ch-stat mono">cohort too small to compute</span>`; return; }
-    const d = coh - this._baseline;
+    const d = coh - baseline;
     const rel = d > 0.01 ? "more tightly clustered than" : d < -0.01 ? "more dispersed than" : "about as clustered as";
-    el.innerHTML = `<span class="ch-stat mono">cohort mean cosine <b>${f3(coh)}</b> vs population <b>${f3(this._baseline)}</b> · this cohort is <b>${rel}</b> the overall population</span>`;
+    el.innerHTML = `<span class="ch-stat mono">cohort mean cosine <b>${f3(coh)}</b> vs population <b>${f3(baseline)}</b> · this cohort is <b>${rel}</b> the overall population</span>`;
   }
 
   _cite() {

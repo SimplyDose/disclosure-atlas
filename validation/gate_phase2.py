@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from aaer_backtest import RowSim
+
 ROOT = Path(__file__).resolve().parent.parent
 EMB = ROOT / "data" / "embeddings"
 
@@ -36,8 +38,7 @@ def main() -> int:
     types = np.array([m["type"] for m in meta])
     cohorts = np.array([m["cohort"] for m in meta])
     ciks = np.array([m["cik"] for m in meta])
-    sims = vecs @ vecs.T
-    np.fill_diagonal(sims, -1.0)  # exclude self
+    sims = RowSim(vecs)  # one row at a time, self masked to -1
 
     rng = np.random.default_rng(42)
     q_idx = rng.choice(len(meta), size=min(300, len(meta)), replace=False)
@@ -47,17 +48,18 @@ def main() -> int:
     same_type_hits, same_type_total = 0, 0
     topk_sims = []
     for i in q_idx:
-        nn = np.argpartition(sims[i], -k)[-k:]
+        row = sims[i]
+        nn = np.argpartition(row, -k)[-k:]
         same_type_hits += int((types[nn] == types[i]).sum())
         same_type_total += k
-        topk_sims.append(sims[i][nn].mean())
+        topk_sims.append(row[nn].mean())
     same_type_rate = same_type_hits / same_type_total
-    base_rate = max((types == "rev_rec").mean(), (types == "going_concern").mean())
+    base_rate = np.unique(types, return_counts=True)[1].max() / len(types)
     mean_topk = float(np.mean(topk_sims))
 
     # random-pair baseline
     a = rng.choice(len(meta), 2000); b = rng.choice(len(meta), 2000)
-    rand_sim = float(np.mean([sims[x, y] for x, y in zip(a, b) if x != y]))
+    rand_sim = float(np.mean([vecs[x] @ vecs[y] for x, y in zip(a, b) if x != y]))
 
     print(f"rows={vecs.shape[0]} dim={vecs.shape[1]}")
     print(f"top-{k} same-type rate={same_type_rate:.3f} (base rate {base_rate:.3f})")
@@ -73,7 +75,7 @@ def main() -> int:
     if len(enf_rev) > 5:
         best = 0.0
         for i in enf_rev[:200]:
-            row = sims[i].copy()
+            row = sims[i]
             # restrict to other enforced rev_rec from a DIFFERENT company
             mask = (cohorts == "enforced") & (types == "rev_rec") & (ciks != ciks[i])
             if mask.any():

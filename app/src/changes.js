@@ -11,40 +11,50 @@ const f3 = (v) => (v == null || !isFinite(v)) ? "—" : v.toFixed(3);
 
 let _events = null, _byCik = null, _p = null;
 
+// each company + footnote type's principal (longest) excerpts of consecutive available years, as [A, B, type]
+function yearPairs(nodes, idxs) {
+  const rep = new Map();
+  for (const i of idxs) {
+    const n = nodes[i]; if (n.pfy == null) continue;
+    const k = n.cik + "|" + n.t + "|" + n.pfy; const w = n.wc || 0;
+    const cur = rep.get(k); if (!cur || w > cur.w) rep.set(k, { idx: i, w });
+  }
+  // group principals by company|type
+  const grp = new Map();
+  for (const [k, v] of rep) {
+    const a = k.split("|"); const gk = a[0] + "|" + a[1];
+    let arr = grp.get(gk); if (!arr) { arr = []; grp.set(gk, arr); }
+    arr.push({ year: +a[2], idx: v.idx });
+  }
+  const pairs = [];
+  for (const [gk, arr] of grp) {
+    arr.sort((x, y) => x.year - y.year);
+    const t = +gk.slice(gk.indexOf("|") + 1);
+    for (let j = 1; j < arr.length; j++) pairs.push([arr[j - 1], arr[j], t]);
+  }
+  return pairs;
+}
+function toEvents(nodes, pairs, raw, dim, inv) {
+  const dot = (a, b) => { let s = 0; const oa = a * dim, ob = b * dim; for (let k = 0; k < dim; k++) s += (raw[oa + k] * inv) * (raw[ob + k] * inv); return s; };
+  return pairs.map(([A, B, t]) => {
+    const cos = Math.max(-1, Math.min(1, dot(A.idx, B.idx)));
+    const n = nodes[B.idx];
+    return { cik: n.cik, name: n.name, ind: n.ind || "", sic: n.sic || "", tk: n.tk || "", e: n.e ? 1 : 0, t, yA: A.year, yB: B.year, dist: 1 - cos, idxA: A.idx, idxB: B.idx };
+  });
+}
+
+// one company's change events, from only the embedding rows they compare
+export async function companyChanges(nodes, idxs, paste) {
+  const pairs = yearPairs(nodes, idxs);
+  const rows = [...new Set(pairs.flatMap(([A, B]) => [A.idx, B.idx]))].sort((a, b) => a - b);
+  return toEvents(nodes, pairs, await paste.ensureRows(rows), paste.dim, paste.inv);
+}
+
 // build all change events once (lazy — needs embeddings.bin)
 export function ensureChanges(nodes, paste) {
   return _p || (_p = (async () => {
     await paste.ensureEmbeddings();
-    const raw = paste.rawEmb, dim = paste.dim, inv = paste.inv;
-    if (!raw) { _events = []; _byCik = new Map(); return _events; }
-    // principal (longest) excerpt per company|type|year
-    const rep = new Map();
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i]; if (n.pfy == null) continue;
-      const k = n.cik + "|" + n.t + "|" + n.pfy; const w = n.wc || 0;
-      const cur = rep.get(k); if (!cur || w > cur.w) rep.set(k, { idx: i, w });
-    }
-    // group principals by company|type
-    const grp = new Map();
-    for (const [k, v] of rep) {
-      const a = k.split("|"); const gk = a[0] + "|" + a[1];
-      let arr = grp.get(gk); if (!arr) { arr = []; grp.set(gk, arr); }
-      arr.push({ year: +a[2], idx: v.idx });
-    }
-    const dot = (a, b) => { let s = 0; const oa = a * dim, ob = b * dim; for (let k = 0; k < dim; k++) s += (raw[oa + k] * inv) * (raw[ob + k] * inv); return s; };
-    const events = [];
-    for (const [gk, arr] of grp) {
-      if (arr.length < 2) continue;
-      arr.sort((x, y) => x.year - y.year);
-      const t = +gk.slice(gk.indexOf("|") + 1);
-      for (let j = 1; j < arr.length; j++) {
-        const A = arr[j - 1], B = arr[j];
-        const cos = Math.max(-1, Math.min(1, dot(A.idx, B.idx)));
-        const n = nodes[B.idx];
-        events.push({ cik: n.cik, name: n.name, ind: n.ind || "", sic: n.sic || "", tk: n.tk || "", e: n.e ? 1 : 0, t, yA: A.year, yB: B.year, dist: 1 - cos, idxA: A.idx, idxB: B.idx });
-      }
-    }
-    _events = events;
+    const events = _events = toEvents(nodes, yearPairs(nodes, nodes.keys()), paste.rawEmb, paste.dim, paste.inv);
     _byCik = new Map();
     for (const ev of events) { let a = _byCik.get(ev.cik); if (!a) { a = []; _byCik.set(ev.cik, a); } a.push(ev); }
     return events;
@@ -55,8 +65,7 @@ export const changesForCik = (cik) => (_byCik ? (_byCik.get(cik) || []) : []);
 
 // per-company "disclosure change timeline" (used in the company profile) — neutral bars, one per
 // year-over-year transition, grouped by footnote type. Bars are buttons (data-tl="idxA.idxB").
-export function timelineHTML(cik) {
-  const evs = changesForCik(cik);
+export function timelineHTML(evs) {
   if (!evs.length) return `<div class="caveat">No year-over-year disclosure-language change to show (needs at least two fiscal years of the same footnote type).</div>`;
   const byType = new Map();
   for (const ev of evs) { let a = byType.get(ev.t); if (!a) { a = []; byType.set(ev.t, a); } a.push(ev); }

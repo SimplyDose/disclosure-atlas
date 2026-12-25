@@ -8,7 +8,7 @@ const data = Object.fromEntries(['nodes', 'neighbors', 'findings'].map((name) =>
   [name, JSON.parse(readFileSync(new URL(`../public/data/${name}.json`, import.meta.url)))]));
 function engine(nodes = data.nodes, neighbors = data.neighbors, findings = data.findings) {
   const e = Object.create(Constellation.prototype);
-  Object.assign(e, { nodes, neighbors, findings, filter: { sim: 0 }, bounds: { cx: 0, cy: 0 },
+  Object.assign(e, { nodes, neighbors, rows: {}, findings, filter: { sim: 0 }, bounds: { cx: 0, cy: 0 },
     heroCam: { zoom: 1 }, cssW: 100, cssH: 100, onSelect: (f) => { e.result = f; }, _flyToNode() {}, _flyTo() {} });
   return e;
 }
@@ -89,6 +89,39 @@ test('a selection made before the neighbor lists arrive shows as held and is app
   assert.equal(closed.result, undefined);
 });
 
+test('a held selection opens from only the lists it needs, the same as from all of them', () => {
+  for (const pair of [[0, 2], [0, 3], [1, null]]) {
+    const full = engine(fixtureNodes, fixtureNeighbors, []), part = engine(fixtureNodes, null, []);
+    let asked;
+    part.onHold = (idxs) => { asked = idxs; };
+    full.selectIndex(...pair); part.selectIndex(...pair);
+    assert.deepEqual(asked, pair.filter((i) => i != null));
+    part.addRows({ 2: [] });   // someone else's list does not release it
+    assert.equal(part.result, undefined);
+    part.addRows(Object.fromEntries(asked.map((i) => [i, fixtureNeighbors[i]])));
+    assert.deepEqual(part.result, full.result);
+  }
+});
+
+test('a newer selection that can open at once replaces a held one', () => {
+  const e = engine(fixtureNodes, null, []);
+  e.onHold = () => {};
+  e.addRows({ 1: fixtureNeighbors[1] });
+  e.selectIndex(0); e.selectIndex(1);
+  assert.equal(e.held, null);
+  e.addRows({ 0: fixtureNeighbors[0] });
+  assert.equal(e.result.query.idx, 1);
+});
+
+test('only the similarity floor redraws an open finding', () => {
+  const e = engine(fixtureNodes, fixtureNeighbors, []); e.selectIndex(0);
+  let redraws = 0; e.onSelect = () => { redraws++; };
+  e.setFilter({ type: '1', industry: 'X', yearMin: 2020 });
+  assert.equal(redraws, 0);
+  e.setFilter({ sim: 0.5 });
+  assert.equal(redraws, 1);
+});
+
 test('invalid indices, self links, empty neighbor lists and empty pasted results are safe', () => {
   const e = engine(fixtureNodes, fixtureNeighbors, []);
   assert.equal(e.selectPair(-1, 0), false);
@@ -120,7 +153,7 @@ test('pasted-query scores and ranks remain calculated by the existing search pat
 function panel(nodes = data.nodes) {
   const p = Object.create(Panel.prototype);
   const scoreElement = { textContent: '', addEventListener() {} };
-  const body = { innerHTML: '', querySelectorAll: () => [], querySelector: (selector) => selector === '#scoreBig' ? scoreElement : { addEventListener() {} } };
+  const body = { innerHTML: '', querySelectorAll: () => [], querySelector: (selector) => selector === '#scoreBig' ? scoreElement : { addEventListener() {}, querySelector: () => ({ addEventListener() {} }) } };
   Object.assign(p, { nodes, featured: {}, excerpts: {}, aaer: {}, caveats: {}, body, reduced: true, showBaseline: false });
   return { p, scoreElement };
 }
