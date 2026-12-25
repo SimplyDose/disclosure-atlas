@@ -16,6 +16,7 @@ function stats(arr) {
 }
 function histo(arr, lo, hi, bins) {
   const a = arr.filter((x) => x != null && isFinite(x));
+  if (!(hi > lo)) return [{ lo, hi, c: a.length }];   // no spread to divide into bins
   const w = (hi - lo) / bins, out = Array.from({ length: bins }, (_, i) => ({ lo: lo + i * w, hi: lo + (i + 1) * w, c: 0 }));
   for (const x of a) { let b = Math.floor((x - lo) / w); if (b < 0) b = 0; if (b >= bins) b = bins - 1; out[b].c++; }
   return out;
