@@ -217,8 +217,8 @@ export class Table {
     // horizontal: keep the header aligned with the body; vertical: re-window if we left the buffer
     this._head.style.transform = `translateX(${-this._scroll.scrollLeft}px)`;
     const st = this._scroll.scrollTop;
-    const first = Math.floor(st / ROW_H);
-    if (first < this._winStart + OVERSCAN / 2 || first > this._winEnd - OVERSCAN) this._renderRows();
+    const first = Math.floor(st / ROW_H), last = Math.ceil((st + this._scroll.clientHeight) / ROW_H);
+    if (first < this._winStart + OVERSCAN / 2 || last > this._winEnd - OVERSCAN / 2) this._renderRows();
   }
 
   _renderColpick() {
