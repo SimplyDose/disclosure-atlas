@@ -2,12 +2,13 @@
 // (Beneish M-Score 1999; Dechow F-Score 2011, Model 1) component-first, for a company.
 // Honest framing only: named + cited academic SCREENS, with component breakdowns + plainly-stated
 // limitations. Never "our risk score"; no alarm/red colors; amber stays enforcement-only.
+import { loadJSON } from "./parts.js";
+
 let _scoresP = null;
 let SCORES = null;   // null until scores.json has loaded
 
 export function ensureScores() {
-  return _scoresP || (_scoresP = fetch("./data/scores.json")
-    .then((r) => { if (!r.ok) throw new Error("scores.json " + r.status); return r.json(); })
+  return _scoresP || (_scoresP = loadJSON("scores.json")
     .then((d) => { SCORES = d; return d; })
     .catch((e) => { _scoresP = null; throw e; }));   // the next caller retries
 }

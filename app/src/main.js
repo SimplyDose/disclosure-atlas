@@ -16,7 +16,7 @@ import { Corr } from "./correlation.js";
 import { Screen } from "./screen.js";
 import { XWALK_HEADERS, xwalkCells } from "./identifiers.js";
 import { ImportCode } from "./importcode.js";
-import { loadJSON, entries, whole } from "./parts.js";
+import { DATA, loadJSON, entries, whole } from "./parts.js";
 import { unpackNodes } from "./columns.js";
 import { renderMethodsHTML, buildMethodsMD } from "./methods.js";
 
@@ -35,7 +35,7 @@ async function boot() {
     [nodes, findings, aaer, manifest, tickers] = await Promise.all([
       loadJSON("nodes.columns.json").then(unpackNodes),
       loadJSON("findings.json"), loadJSON("aaer.json"), loadJSON("manifest.json"),
-      loadJSON("tickers.json").catch(() => null),   // optional: the page works without tickers
+      fetch(DATA + "tickers.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),   // optional: the page works without tickers
     ]);
     for (const n of nodes) n.tk = tickers ? tickers[n.cik] || "" : "ticker not loaded";   // nodes.json ships tickers blank
   } catch (e) { loadFailed(e); return; }
@@ -129,8 +129,11 @@ async function boot() {
   // open the before/after compare (reuse the compare view) prefilled with two excerpts' text.
   // For a change event, pass the precomputed cosine so the shown number matches the ranked magnitude
   // exactly (no re-embed); otherwise fall back to re-embedding the two texts.
+  let _compared = 0;   // the comparison asked for last wins, whichever loads first
   const openCompare = async (idxA, idxB, cos) => {
+    const turn = ++_compared;
     const loaded = await ensureExcerpts([idxA, idxB]).then(() => true, () => false);
+    if (turn !== _compared) return;
     document.querySelectorAll(".modal.is-open").forEach((m) => setModal(m, false));
     if (!loaded) {
       $("cmpA").value = $("cmpB").value = ""; $("cmpResult").hidden = true;

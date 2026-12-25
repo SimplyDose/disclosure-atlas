@@ -44,3 +44,4 @@ globalThis.fetch = async (url) => {
   return { ok: !down.has(name), status: down.has(name) ? 503 : 200, json: async () => files[name], arrayBuffer: async () => new ArrayBuffer(3 * 384) };
 };
 export const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+export { files };

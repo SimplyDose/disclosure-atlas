@@ -2,7 +2,7 @@
 // build the index (transformers.js, CLS pooling + L2 normalize to match fastembed), then cosine
 // against the packed embeddings. $0, no API call, text never leaves the machine.
 
-import { readBytes } from "./parts.js";
+import { getData, readBytes } from "./parts.js";
 
 const TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3";
 const MODEL = "Xenova/bge-small-en-v1.5";
@@ -63,12 +63,12 @@ export class PasteSearch {
     // embeddings.bin ships as int8 (L2-normalized vectors quantized x127) — ~36 MB instead of
     // 145 MB at 94k, well under the 100 MB/file host limit, with negligible cosine error.
     // Dequantize on use via INV (= 1/127); query vectors are float unit vectors.
-    const res = await fetch("./data/embeddings.bin");
+    const res = await getData("embeddings.bin");
     if (!res.ok) throw new Error("embeddings.bin " + res.status);
     const buf = await res.arrayBuffer();
     const arr = new Int8Array(buf);
     if (arr.length !== this.nodes.length * DIM) {
-      console.warn("embeddings.bin length mismatch", arr.length, this.nodes.length * DIM);
+      throw new Error("embeddings.bin length mismatch " + arr.length + " " + this.nodes.length * DIM);
     }
     this._emb = arr;
     return arr;
@@ -91,7 +91,7 @@ export class PasteSearch {
         const rows = new Int8Array(await readBytes(file, a * DIM, b * DIM, n * DIM));
         for (let s = a; s < b; s++) { const i = order ? order[s] : s; buf.set(rows.subarray((s - a) * DIM, (s - a + 1) * DIM), i * DIM); have[i] = 1; }
       }));
-    } catch (e) { return this._ensureEmbeddings(); }
+    } catch (e) { if (e.updated) throw e; return this._ensureEmbeddings(); }
     return buf;
   }
 

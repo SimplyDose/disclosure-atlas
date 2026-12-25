@@ -36,6 +36,8 @@ The builder exports `nodes.json`, `excerpts.json`, `neighbors.json`, `findings.j
 
 `npm run build` and the development server also make `nodes.columns.json`, `parts.json` and `embeddings.grouped.bin` from those files ([derive.js](scripts/derive.js)), so they are not committed. They let the page read single excerpts, neighbor lists and embedding rows with HTTP range requests. A host that ignores ranges still works: the page then downloads the whole file.
 
+The build names the data folder after its contents (`dist/data-<hash>/`). A page left open across a release cannot read the new rows by its old numbers; it asks to be reloaded.
+
 Featured comparison notes were generated with AI assistance. They are interpretation, separate from measured similarity and original excerpts; all other pairs display measured comparisons without generated interpretation. [Methods](src/methods.js) defines the text shared by the in-app methods view and downloadable methods document.
 
 ## Data and interpretation

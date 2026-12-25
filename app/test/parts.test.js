@@ -11,12 +11,13 @@ import { entries, readIndex } from '../src/parts.js';
 const read = (f) => readFileSync(new URL('../public/data/' + f, import.meta.url));
 const nodes = JSON.parse(read('nodes.json'));
 const files = { 'embeddings.grouped.bin': derived['embeddings.grouped.bin'](), 'parts.json': Buffer.from(derived['parts.json']()) };
-let ranges = true, whole = [];
+let ranges = true, whole = [], status = 0, total = 0, cut = 0;
 globalThis.fetch = async (url, { headers } = {}) => {
   const name = url.split('/').pop(), buf = files[name] ||= read(name), m = ranges && headers?.Range?.match(/^bytes=(\d+)-(\d+)$/);
+  if (status) return { ok: false, status };
   if (!m) whole.push(name);
-  const body = m ? buf.subarray(+m[1], +m[2] + 1) : buf;
-  return { ok: true, status: m ? 206 : 200, headers: new Headers(m ? { 'content-range': `bytes ${m[1]}-${m[2]}/${buf.length}` } : {}),
+  const body = m ? buf.subarray(+m[1], +m[2] + 1 - cut) : buf;
+  return { ok: true, status: m ? 206 : 200, headers: new Headers(m ? { 'content-range': `bytes ${m[1]}-${m[2]}/${buf.length + total}` } : {}),
     json: async () => JSON.parse(body), arrayBuffer: async () => new Uint8Array(body).buffer };
 };
 
@@ -41,6 +42,37 @@ test('a server without range support still gives the right entries', async () =>
   assert.deepEqual(await entries('neighbors', [3, 70]), { 3: JSON.parse(read('neighbors.json'))[3], 70: JSON.parse(read('neighbors.json'))[70] });
   assert.ok(whole.includes('neighbors.json'));
   ranges = true;
+});
+
+test('rows from a file of another size are never used, even through the whole file', async () => {
+  const bar = { hidden: true };
+  globalThis.document = { getElementById: (id) => (id === 'updated' ? bar : null) };
+  total = 1; whole = [];
+  await assert.rejects(entries('excerpts', [100]), /was updated/);
+  await assert.rejects(new PasteSearch(nodes).ensureRows([5, 6]), /was updated/);
+  assert.deepEqual([whole, bar.hidden], [[], false]);
+  total = 0;
+});
+
+test('a data folder that is gone asks for a reload', async () => {
+  const bar = { hidden: true };
+  globalThis.document = { getElementById: () => bar };
+  status = 404;
+  await assert.rejects(entries('excerpts', [100]), /was updated/);
+  assert.equal(bar.hidden, false);
+  await assert.rejects(new PasteSearch(nodes).ensureEmbeddings(), /was updated/);
+  status = 0; delete globalThis.document;
+});
+
+test('embedding rows are right when a range is cut short or not supported', async () => {
+  const raw = new Int8Array(read('embeddings.bin'));
+  for (const set of [() => { cut = 1; }, () => { cut = 0; ranges = false; }]) {
+    set();
+    const rows = await new PasteSearch(nodes).ensureRows([5, 6, 7]);
+    assert.deepEqual(rows.slice(5 * 384, 8 * 384), raw.slice(5 * 384, 8 * 384));
+  }
+  ranges = true;
+  await assert.rejects(new PasteSearch(nodes.slice(1)).ensureEmbeddings(), /length mismatch/);
 });
 
 test('offsets ignore brackets, commas and escaped quotes inside text', () => {

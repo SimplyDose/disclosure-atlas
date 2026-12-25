@@ -2,6 +2,7 @@
 // Explanation text is shown ONLY from the pre-generated featured findings; for any other pair a
 // neutral, non-accusatory note is shown (never invented analysis). Honesty copy only.
 import { downloadCSV, downloadXLSX } from "./exporters.js";
+import { DATA, updated } from "./parts.js";
 import { readability } from "./readability.js";
 import { renderFinancials, microScore, ensureScores, scoreCells, SCORE_HEADERS } from "./scores.js";
 import { XWALK_HEADERS, xwalkCells } from "./identifiers.js";
@@ -57,10 +58,10 @@ export class Panel {
       const msg = { text, cik };
       if (!this._worker) {
         this._worker = new Worker(new URL("./bm25.worker.js", import.meta.url), { type: "module" });
-        Object.assign(msg, { url: new URL("./data/excerpts.json", document.baseURI).href, ciks: this.nodes.map((n) => n.cik) });
+        Object.assign(msg, { url: new URL(DATA + "excerpts.json", document.baseURI).href, ciks: this.nodes.map((n) => n.cik) });
       }
       const { port1, port2 } = new MessageChannel();
-      port1.onmessage = ({ data }) => { port1.close(); data.error ? reject(new Error(data.error)) : resolve(data.kw); };
+      port1.onmessage = ({ data }) => { port1.close(); data.error ? reject(data.status === 404 ? updated() : new Error(data.error)) : resolve(data.kw); };
       this._worker.addEventListener("error", reject);
       this._worker.postMessage(msg, [port2]);
     });
