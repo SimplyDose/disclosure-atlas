@@ -84,20 +84,19 @@ def _same_entity(name_a: str, name_b: str) -> bool:
 def select_pairs(vecs, meta):
     typ = np.array([m["type"] for m in meta])
     cik = np.array([m["cik"] for m in meta])
-    sims = vecs @ vecs.T
-    np.fill_diagonal(sims, -1.0)
 
     def pairs_for_type(t, quota):
         idx = np.where(typ == t)[0]
+        same_type = vecs[idx]
         cand = []
         for i in idx:
-            row = sims[i].copy()
-            mask = (typ == t) & (cik != cik[i])
+            mask = cik[idx] != cik[i]
             if not mask.any():
                 continue
-            j = int(np.where(mask)[0][np.argmax(row[mask])])
+            row = same_type @ vecs[i]       # one row at a time: all pairs would need over 100 GB
+            j = int(idx[mask][np.argmax(row[mask])])
             a, b = (i, j) if meta[i]["footnote_id"] < meta[j]["footnote_id"] else (j, i)
-            cand.append((float(sims[i, j]), a, b))
+            cand.append((float(row[mask].max()), a, b))
         # dedup unordered pairs, keep highest sim
         best = {}
         for s, a, b in cand:

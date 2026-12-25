@@ -4,7 +4,7 @@ Gate (PRD §11.1 / SCOPE success criteria):
   - >= 3,000 footnotes ingested
   - extraction_confidence recorded for ALL footnotes
   - schema integrity: identifiers consistent (every footnote -> filing -> company)
-  - excerpts genuinely on-topic (sampled term check)
+  - topic-located excerpts genuinely on-topic (term check)
   - live-filing spot check: sampled excerpt text actually appears in its source document
 
 Exit code 0 = PASS, 1 = FAIL.
@@ -26,6 +26,10 @@ REV_TERMS = re.compile(
     r"revenue\s+(?:is|are|will be|to be)?\s*recogni[sz]|recogni[sz]e[sd]?\s+(?:as )?revenue|"
     r"performance obligation|transaction price|standalone selling price|ASC\s*606", re.I)
 GC_TERMS = re.compile(r"going concern|substantial doubt|ability to continue|liquidit", re.I)
+RP_TERMS = re.compile(r"related[\s-]+part|affiliat|officer|director|(?:share|stock)holder", re.I)
+CAM_TERMS = re.compile(r"critical audit matter", re.I)
+# mda and risk_factors are whole 10-K items found by their heading; they have no single topic to test.
+TOPIC_TERMS = {"rev_rec": REV_TERMS, "going_concern": GC_TERMS, "related_party": RP_TERMS, "cam": CAM_TERMS}
 
 
 def main() -> int:
@@ -53,16 +57,13 @@ def main() -> int:
     if orphan_fil:
         fails.append(f"{orphan_fil} filings have no parent company")
 
-    # on-topic term check across a sample
+    # on-topic term check across every topic-located excerpt
     rows = con.execute(
-        "SELECT footnote_type, raw_text_excerpt FROM footnotes USING SAMPLE 200 ROWS").fetchall()
-    offtopic = 0
-    for ftype, txt in rows:
-        pat = REV_TERMS if ftype == "rev_rec" else GC_TERMS
-        if not pat.search(txt):
-            offtopic += 1
+        "SELECT footnote_type, raw_text_excerpt FROM footnotes "
+        f"WHERE footnote_type IN {tuple(TOPIC_TERMS)}").fetchall()
+    offtopic = sum(not TOPIC_TERMS[ftype].search(txt) for ftype, txt in rows)
     if offtopic / max(1, len(rows)) > 0.10:
-        fails.append(f"{offtopic}/{len(rows)} sampled excerpts off-topic (>10%)")
+        fails.append(f"{offtopic}/{len(rows)} excerpts off-topic (>10%)")
 
     # live-filing spot check (re-reads cache = the bytes fetched from SEC.gov)
     client = SECClient()

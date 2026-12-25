@@ -22,7 +22,7 @@ from pathlib import Path
 from lxml import html as LH
 
 from db import connect
-from fetch_filings import SECClient
+from fetch_filings import NotFoundError, SECClient
 
 # resumable, bounded extraction: accession-level checkpoint so kills never lose progress.
 _PROC = Path(__file__).resolve().parent.parent / "data" / "processed"
@@ -328,8 +328,10 @@ def main() -> int:
     for acc, cik, url in todo:
         try:
             raw_bytes = client.get(url, subdir="filings")  # bytes: lets lxml honor the encoding decl
-        except Exception:
-            ckpt.write(acc + "\n"); ckpt.flush(); ck_count += 1   # missing-from-cache: mark done, don't retry forever
+        except Exception as e:
+            print(f"  fetch failed {acc}: {e}", flush=True)
+            if isinstance(e, NotFoundError):                       # gone for good: mark done; anything else is retried
+                ckpt.write(acc + "\n"); ckpt.flush(); ck_count += 1
             continue
         n_files += 1
         if n_files % 500 == 0:
@@ -347,8 +349,10 @@ def main() -> int:
             try:
                 full_bytes = client.get(full_url, subdir="filings")
                 sections = extract_from_bytes(full_bytes)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  fetch failed {acc}: {e}", flush=True)
+                if not isinstance(e, NotFoundError):
+                    continue        # not checkpointed, so the next run retries it
 
         per_type = {t: 0 for t in ALL_TYPES}   # per-(filing,type) chunk cap (bounds long Items)
         for sec_idx, (ftype, anchor, txt, method) in enumerate(sections):

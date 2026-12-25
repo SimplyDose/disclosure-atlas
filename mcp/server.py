@@ -277,8 +277,9 @@ def get_financial_scores(cik: str | None = None, name: str | None = None,
                          year_min: int | None = None, year_max: int | None = None,
                          max_rows: int = SCORES_MAX) -> dict:
     """Beneish M-Score (+8 components) and Dechow F-Score (+components) for a single company (cik/name,
-    all years) OR a cohort. The cited-screens framing, model limitations, and the cannot-re-validate
-    caveat are IN the response payload. These are published academic SCREENS, not verdicts.
+    all years) OR a cohort. year_min/year_max select filing years, as in the other tools; a cohort then
+    lists only the fiscal years reported in those filings. The cited-screens framing, model limitations,
+    and the cannot-re-validate caveat are IN the response payload. These are published academic SCREENS, not verdicts.
     """
     data = get_data()
     framing = {"beneish_model": "Beneish (1999), 8-variable; published cutoff M > -1.78",
@@ -287,11 +288,13 @@ def get_financial_scores(cik: str | None = None, name: str | None = None,
                "dechow_unconditional_rate": 0.0037,
                "interpretation": "M > -1.78 / F > 1 are SCREEN thresholds, not verdicts or probabilities of fraud."}
 
-    def company_block(c):
+    def company_block(c, fiscal_years=None):
         sc = data.scores.get(c)
         years = []
         if sc:
             for y in sc["years"]:
+                if fiscal_years is not None and y["y"] not in fiscal_years:
+                    continue
                 row = {"fiscal_year": y["y"], "beneish_m": y.get("m"),
                        "beneish_flag": (1 if y.get("mf") else 0) if y.get("m") is not None else None,
                        "beneish_components": y.get("mc", {})}
@@ -320,15 +323,16 @@ def get_financial_scores(cik: str | None = None, name: str | None = None,
     spec = parse_cohort(data, footnote_types=footnote_types, sic_code=sic_code, industry=industry,
                         enforced_only=enforced_only, year_min=year_min, year_max=year_max)
     cap = max(1, min(int(max_rows), SCORES_MAX))
-    ciks = []
-    seen = set()
+    fiscal_years = {}
     for i in filtered_indices(data, spec):
-        cc = data.nodes[i]["cik"]
-        if cc not in seen and cc in data.scores:
-            seen.add(cc); ciks.append(cc)
-    ciks.sort()
+        n = data.nodes[i]
+        if n["cik"] in data.scores:
+            fiscal_years.setdefault(n["cik"], set()).add(n.get("pfy"))
+    by_year = bool(spec.year_min or spec.year_max)
+    ciks = sorted(c for c, fys in fiscal_years.items()
+                  if not by_year or any(y["y"] in fys for y in data.scores[c]["years"]))
     truncated = len(ciks) > cap
-    blocks = [company_block(c) for c in ciks[:cap]]
+    blocks = [company_block(c, fiscal_years[c] if by_year else None) for c in ciks[:cap]]
     return {"mode": "cohort", "cohort": spec.describe(), "n_companies_with_scores": len(ciks),
             "returned_companies": len(blocks), "truncated": truncated, "max_rows": cap,
             "companies": blocks, "model_framing": framing,
