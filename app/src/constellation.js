@@ -20,10 +20,11 @@ export class Constellation {
   constructor(canvas, data, opts = {}) {
     this.canvas = canvas;
     this.nodes = data.nodes;
-    this.neighbors = null; this.edges = []; this.held = null; // see setNeighbors
+    this.neighbors = null; this.rows = {}; this.edges = []; this.held = null; // see setNeighbors
     this.findings = data.findings || [];
     this.onSelect = opts.onSelect || (() => {});
     this.onHold = opts.onHold || (() => {});
+    this.covered = opts.covered || (() => false);   // is a window open over the map?
     this.reduced = matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.ease = bezier(...EASE_PTS);
     this.filter = { type: "all", industry: "", enforcedOnly: false, sim: 0, cmp: null, dvi: null, score: null, yearMin: null, yearMax: null };
@@ -45,8 +46,13 @@ export class Constellation {
   setNeighbors(neighbors) {
     this.neighbors = neighbors;
     this._buildEdges();
-    if (this.held) { this.selectIndex(...this.held); this.held = null; }   // still set during onSelect, which checks it
+    this._release();
   }
+  // a few lists, { index: [[idx,score]...] }, fetched for a held selection
+  addRows(rows) { Object.assign(this.rows, rows); this._release(); }
+  _row(i) { return (this.neighbors || this.rows)[i]; }
+  _known(...idxs) { return !!this.neighbors || idxs.every((i) => i == null || this.rows[i]); }
+  _release() { if (this.held && this._known(...this.held)) { this.selectIndex(...this.held); this.held = null; } }   // still set during onSelect, which checks it
 
   // edges: each node to its top-2 cross-company neighbors (deduped, undirected)
   _buildEdges() {
@@ -94,6 +100,7 @@ export class Constellation {
     const r = this.canvas.parentElement.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
     this.cssW = r.width; this.cssH = r.height;
+    this._drawn = 0;   // resizing clears the canvas
     this.canvas.width = Math.round(r.width * this.dpr); this.canvas.height = Math.round(r.height * this.dpr);
   }
   _heroCam() {
@@ -157,7 +164,7 @@ export class Constellation {
   _wheel(e) { e.preventDefault(); this.camAnim = null; const [sx, sy] = this._evtPos(e); const [wx, wy] = this._s2w(sx, sy); const f = Math.exp(-e.deltaY * 0.0014); const nz = Math.max(this.heroCam.zoom * 0.55, Math.min(this.heroCam.zoom * 12, this.base.zoom * f)); this.base = { x: wx - (sx - this.cssW / 2) / nz, y: wy - (sy - this.cssH / 2) / nz, zoom: nz }; }
 
   _localRadius(idx) {
-    const nb = this.neighbors[idx] || []; const q = this.nodes[idx]; let mx = 60;
+    const nb = this._row(idx) || []; const q = this.nodes[idx]; let mx = 60;
     for (const [j] of nb) { const m = this.nodes[j]; mx = Math.max(mx, Math.hypot(m.x - q.x, m.y - q.y)); }
     return mx;
   }
@@ -167,8 +174,9 @@ export class Constellation {
   selectIndex(qi, forceMatch = null) {
     if (!Number.isInteger(qi) || !this.nodes[qi]) return false;
     if (forceMatch != null && (!Number.isInteger(forceMatch) || !this.nodes[forceMatch])) return false;
-    if (!this.neighbors) { this.held = [qi, forceMatch]; this.onHold(); return true; }
-    const nb = (this.neighbors[qi] || []).map(([j, s], idx) => ({ idx: j, rank: idx, score: s }));
+    if (!this._known(qi, forceMatch)) { this.held = [qi, forceMatch]; this.onHold(this.held.filter((i) => i != null)); return true; }
+    if (this.held && (this.held[0] !== qi || this.held[1] !== forceMatch)) this.held = null;   // a newer choice replaces the one still loading
+    const nb = (this._row(qi) || []).map(([j, s], idx) => ({ idx: j, rank: idx, score: s }));
     const match = forceMatch != null && forceMatch !== qi ? forceMatch : (nb[0]?.idx ?? qi);
     // A selected comparison may be outside top-K; keep the recorded ranking intact.
     this.sel = { q: qi, match, nb, t0: performance.now(), nbSet: new Set(nb.map((x) => x.idx)) };
@@ -178,9 +186,9 @@ export class Constellation {
     return true;
   }
   _cosineKnown(qi, mi) {
-    const rec = (this.neighbors[qi] || []).find(([j]) => j === mi);
+    const rec = (this._row(qi) || []).find(([j]) => j === mi);
     if (rec && Number.isFinite(rec[1])) return rec[1];
-    const reverse = (this.neighbors[mi] || []).find(([j]) => j === qi);
+    const reverse = (this._row(mi) || []).find(([j]) => j === qi);
     if (reverse && Number.isFinite(reverse[1])) return reverse[1];
     const featured = this.findings.find((f) => (f.qi === qi && f.mi === mi) || (f.qi === mi && f.mi === qi));
     return Number.isFinite(featured?.similarity) ? featured.similarity : null;
@@ -237,7 +245,8 @@ export class Constellation {
   }
 
   // ---- filters ----
-  setFilter(patch) { Object.assign(this.filter, patch); if (this.sel) this.onSelect(this._finding()); }
+  // of the filters, only the similarity floor changes what a finding shows
+  setFilter(patch) { const { sim } = this.filter; Object.assign(this.filter, patch); if (this.sel && this.filter.sim !== sim) this.onSelect(this._finding()); }
   filteredIndices() { const out = []; for (let i = 0; i < this.nodes.length; i++) if (this._passesFilter(this.nodes[i])) out.push(i); return out; }
   queryIndex() { return this.sel && !this.sel.virtual ? this.sel.q : -1; }
 
@@ -252,7 +261,12 @@ export class Constellation {
   }
 
   // ---- draw loop (ported) ----
-  _tick() { this.raf = requestAnimationFrame(() => this._tick()); this._draw(); }
+  _tick() {
+    this.raf = requestAnimationFrame(() => this._tick());
+    const now = performance.now();
+    if (now - this._drawn < 1000 && this.covered()) return;   // behind an open window once a second is enough
+    this._drawn = now; this._draw();
+  }
   _draw() {
     const ctx = this.canvas.getContext("2d"); if (!ctx) return;
     if (!(this.cssW > 0 && this.cssH > 0)) { this._resize(); if (!(this.cssW > 0 && this.cssH > 0)) return; }

@@ -2,7 +2,7 @@
 // Explanation text is shown ONLY from the pre-generated featured findings; for any other pair a
 // neutral, non-accusatory note is shown (never invented analysis). Honesty copy only.
 import { downloadCSV, downloadXLSX } from "./exporters.js";
-import { BM25 } from "./bm25.js";
+import { DATA, updated } from "./parts.js";
 import { readability } from "./readability.js";
 import { renderFinancials, microScore, ensureScores, scoreCells, SCORE_HEADERS } from "./scores.js";
 import { XWALK_HEADERS, xwalkCells } from "./identifiers.js";
@@ -31,12 +31,10 @@ export class Panel {
     this._scoreRaf = null; this._lastKey = null;
     this.ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
     this.reduced = matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    this.bm25 = new BM25();
     this.showBaseline = (() => { try { return localStorage.getItem("atlas.kwBaseline") === "1"; } catch (e) { return false; } })();
   }
 
-  setExcerpts(d) { this.excerpts = d; this.bm25 = new BM25(); }  // lazy-loaded; reset BM25 to rebuild
-  _excerpt(idx) { return idx >= 0 ? (this.excerpts?.[String(idx)] || "") : ""; }   // excerpts is null until loaded
+  _excerpt(idx) { return idx >= 0 ? (this.excerpts[idx] || "") : ""; }   // excerpts holds the ones loaded so far
   _aaerLabel(cik) {
     const list = this.aaer[cik] || this.aaer[String(parseInt(cik, 10)).padStart(10, "0")] || [];
     if (!list.length) return "SEC enforcement history on record";
@@ -52,16 +50,45 @@ export class Panel {
     return { src: "note", text: "These disclosures have a recorded cosine similarity of " + f.score.toFixed(4) + " in the bge-small embedding space." + (f.matchRank != null ? " The selected comparison is ranked " + f.matchRank + " in this query's cross-company neighbors." : " The selected comparison is outside this query's precomputed top ten.") + " Similarity describes resemblance of language." };
   }
 
-  _ensureBM25() { if (!this.bm25.ready) this.bm25.build(this.excerpts, this.nodes); return this.bm25; }
+  // Top keyword matches for a finding's query text. A worker loads every excerpt and builds the index.
+  _keywords(text, cik) {
+    const key = cik + "|" + text;
+    if (this._kw?.key === key) return this._kw.p;
+    const p = new Promise((resolve, reject) => {
+      const msg = { text, cik };
+      if (!this._worker) {
+        this._worker = new Worker(new URL("./bm25.worker.js", import.meta.url), { type: "module" });
+        Object.assign(msg, { url: new URL(DATA + "excerpts.json", document.baseURI).href, ciks: this.nodes.map((n) => n.cik) });
+      }
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = ({ data }) => { port1.close(); data.error ? reject(data.status === 404 ? updated() : new Error(data.error)) : resolve(data.kw); };
+      this._worker.addEventListener("error", reject);
+      this._worker.postMessage(msg, [port2]);
+    });
+    this._kw = { key, p };
+    p.catch(() => { this._kw = null; this._worker?.terminate(); this._worker = null; });   // the next request starts over
+    return p;
+  }
   _queryText(f) { return f.query.pasted ? (f.query.excerpt || "") : this._excerpt(f.query.idx); }
-  _baselineHTML(f) {
+  async _fillBaseline(f) {
+    const wrap = this.body.querySelector(".kw-wrap"), qtext = this._queryText(f);
+    const draw = (kw) => {
+      wrap.innerHTML = this._baselineHTML(f, kw);
+      wrap.querySelector('[data-act="kw"]').addEventListener("click", () => { this.showBaseline = !this.showBaseline; try { localStorage.setItem("atlas.kwBaseline", this.showBaseline ? "1" : "0"); } catch (e) {} this._fillBaseline(f); });
+    };
+    draw();
+    if (!this.showBaseline || !qtext) return;
+    const kw = await this._keywords(qtext, f.query.pasted ? null : f.query.cik).catch(() => null);
+    if (this.showBaseline && wrap.isConnected) draw(kw);
+  }
+  // kw: the ranking, undefined while it is being made, null if that failed
+  _baselineHTML(f, kw) {
     if (!this.showBaseline) return `<button class="kw-toggle mono" data-act="kw" type="button" aria-pressed="false">≈ show keyword baseline (BM25)</button>`;
     const qtext = this._queryText(f);
     let html = `<button class="kw-toggle is-on mono" data-act="kw" type="button" aria-pressed="true">≈ hide keyword baseline (BM25)</button>`;
-    if (!this.excerpts) { return html + `<p class="caveat">Excerpts could not be loaded. Reopen this finding to try again.</p>`; }
+    if (kw === null || (!f.query.pasted && !(f.query.idx in this.excerpts))) { return html + `<p class="caveat">Excerpts could not be loaded. Reopen this finding to try again.</p>`; }
     if (!qtext) { return html + `<p class="caveat">No query text available for a keyword comparison.</p>`; }
-    this._ensureBM25();
-    const kw = this.bm25.scoreQuery(qtext, 10, f.query.pasted ? null : f.query.cik);
+    if (!kw) { return html + `<p class="caveat" role="status">Ranking every excerpt by keyword…</p>`; }
     const semSet = new Set(f.neighbors.map((n) => this.nodes[n.idx].cik));
     const rows = kw.map(([idx, s], r) => {
       const n = this.nodes[idx]; const inSem = semSet.has(n.cik);
@@ -137,7 +164,7 @@ export class Panel {
       ? { label: both ? "ENFORCEMENT HISTORY · BOTH PARTIES" : ("ENFORCEMENT HISTORY · " + this._aaerLabel(f.query.enforced ? f.query.cik : f.match.cik)), border: "#E0A04A55", bg: "#E0A04A12", dot: "#E0A04A", glow: "#E0A04A80", text: "#E0A04A" }
       : { label: "NO ENFORCEMENT ON RECORD", border: "#1E2A38", bg: "transparent", dot: "#3A4656", glow: "#00000000", text: "#9AA7B6" };
     const expl = this._explanation(f);
-    const shown = (idx) => (this.excerpts ? this._excerpt(idx) : "This excerpt could not be loaded. Reopen this finding to try again.");
+    const shown = (idx) => (idx in this.excerpts ? this._excerpt(idx) : "This excerpt could not be loaded. Reopen this finding to try again.");
     const qExcerpt = f.query.pasted ? (f.query.excerpt || "—") : shown(f.query.idx);
     const mExcerpt = shown(f.match.idx);
     const qTag = f.query.pasted ? "PASTED" : TYPE_TAG[f.query.type];
@@ -198,7 +225,7 @@ export class Panel {
       <div class="fin-pillar">${renderFinancials(f.query, f.query.idx >= 0 ? this.nodes[f.query.idx].pfy : null)}</div>
       <div class="section-label mono">NEAREST NEIGHBORS · CROSS-COMPANY · SEMANTIC</div>
       <div style="margin-bottom:14px">${nbRows || '<p class="caveat">No neighbors above the current similarity threshold.</p>'}</div>
-      <div class="kw-wrap" style="margin-bottom:22px">${this._baselineHTML(f)}</div>
+      <div class="kw-wrap" style="margin-bottom:22px"></div>
       <div class="section-label mono">SOURCE FILINGS</div>
       <div>${sourcesHtml}</div>
       ${f.match.type === 1 ? `<div class="caveat">Going-concern classification follows extracted language in the source disclosure.</div>` : ""}
@@ -212,8 +239,7 @@ export class Panel {
     this.body.querySelector('[data-act="xlsx"]').addEventListener("click", () => this._export(f, "xlsx"));
     this.body.querySelector('[data-act="pin"]').addEventListener("click", () => { const n = this.nodes[f.match.idx]; this.onPin(n); this._toast("added to shortlist"); });
     this.body.querySelector('[data-act="drift"]')?.addEventListener("click", () => this.onDrift(f.query.cik, f.query.type, f.query.name));
-    const kw = this.body.querySelector('[data-act="kw"]');
-    if (kw) kw.addEventListener("click", () => { this.showBaseline = !this.showBaseline; try { localStorage.setItem("atlas.kwBaseline", this.showBaseline ? "1" : "0"); } catch (e) {} this.render(this._lastFinding); });
+    this._fillBaseline(f);
 
     const key = f.query.idx + ":" + f.match.idx;
     this._animateScore(f.score, key !== this._lastKey);
