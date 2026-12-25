@@ -59,7 +59,7 @@ def export_panel(footnote_types: list[str] | None = None, sic_code: str | None =
     The priority tool. Returns company-year rows with a full identifier crosswalk so the data joins to
     Compustat/CRSP/WRDS with no manual matching: zero-padded CIK (universal join key), ticker,
     company_name, sic_code, sic_industry, accession - plus gvkey/cusip/permno as honest-EMPTY columns
-    (licensed; never fabricated; map from CIK via join_guidance). Also point-in-time filing dates,
+    (licensed; never fabricated; map from CIK via join_guidance). Also source filing dates,
     disclosure measures, financial screens (Beneish M + Dechow F, with components), and has_<type>
     availability flags. Missing values are null (NA) - never zero. Includes the data dictionary,
     join_guidance, suggested citation, sample-selection note, and honesty caveats.
@@ -100,7 +100,7 @@ def export_panel(footnote_types: list[str] | None = None, sic_code: str | None =
         "retrieval": _retrieval(),
         "caveats": honesty.PANEL,
         "missing_data_note": "Empty/null = NA (missing). NEVER interpret as zero. Critical for correct statistics.",
-        "point_in_time_note": "filing_date is when each company-year's measures became public; use it to avoid look-ahead bias. The cohort year filter is on filing year; fiscal_year is the period of report.",
+        "point_in_time_note": "filing_date is when the source 10-K was filed, not when the measures became available. Distinctiveness is retrospective (it uses the full snapshot, including later filings) and financial inputs may include later revisions, so aligning on filing_date alone does not remove look-ahead bias. The cohort year filter is on filing year; fiscal_year is the period of report.",
         "identifiers_note": honesty.IDENTIFIERS_NOTE,
         "join_guidance": honesty.JOIN_GUIDANCE,
         "suggested_citation": honesty.SUGGESTED_CITATION + f" (retrieved {_today()}).",

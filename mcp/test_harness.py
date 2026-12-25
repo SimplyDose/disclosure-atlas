@@ -76,6 +76,11 @@ def main():
     partial = [rr for rr in gc if rr != full[(rr["cik"], rr["fiscal_year"])]]
     check("filtered panel measures ALL footnotes of each retained company-year", bool(gc) and not partial,
           f"{len(partial)} of {len(gc)} rows cover only the filtered footnotes")
+    # filing_date wording must agree with the codebook's retrospective distinctiveness
+    for label, note in [("point_in_time_note", res["point_in_time_note"]),
+                        ("join_guidance", res["join_guidance"]["point_in_time"])]:
+        check(f"{label} says measures are retrospective, not public at filing_date",
+              "retrospective" in note and "became public" not in note, note)
     # missing-as-NA, never zero: find a row lacking a score and confirm null not 0
     null_m = [r for r in res["rows"] if r["beneish_m"] is None]
     check("missing beneish_m encoded as null (not 0)", len(null_m) > 0 and all(r["beneish_m"] is None for r in null_m[:5]))
