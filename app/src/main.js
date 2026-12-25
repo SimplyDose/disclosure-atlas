@@ -27,20 +27,18 @@ function canvasSupported(cv) { try { return !!(cv.getContext && cv.getContext("2
 
 async function boot() {
   const cv = $("cv");
-  let nodes, neighbors, findings, aaer, manifest;
+  let nodes, findings, aaer, manifest;
   let excerpts = {};
+  const loadFailed = (e) => { document.body.innerHTML = '<div style="color:#9AA7B6;font-family:monospace;padding:40px">Could not load the dataset. ' + e.message + "</div>"; };
   try {
-    // Load render-critical data upfront; defer the large excerpts file (~50 MB) so the corpus map
-    // paints fast. Excerpts are needed only when a finding opens / BM25 runs — lazy-loaded below.
-    [nodes, neighbors, findings, aaer, manifest] = await Promise.all([
-      loadJSON("./data/nodes.json"), loadJSON("./data/neighbors.json"),
+    // Load render-critical data upfront; the neighbor lists and the large excerpts file follow so the
+    // corpus map paints fast. Both are needed only once a finding opens — loaded below.
+    [nodes, findings, aaer, manifest] = await Promise.all([
+      loadJSON("./data/nodes.json"),
       loadJSON("./data/findings.json"), loadJSON("./data/aaer.json"), loadJSON("./data/manifest.json"),
     ]);
-  } catch (e) {
-    document.body.innerHTML = '<div style="color:#9AA7B6;font-family:monospace;padding:40px">Could not load the dataset. ' + e.message + "</div>";
-    return;
-  }
-  // lazy excerpts loader (cached promise); kicked off immediately so it's usually ready by first click
+  } catch (e) { loadFailed(e); return; }
+  // lazy excerpts loader (cached promise); kicked off right after the neighbor lists
   let _excerptsP = null;
   const ensureExcerpts = () => _excerptsP || (_excerptsP = loadJSON("./data/excerpts.json").then((d) => {
     excerpts = d; panel.setExcerpts(d); return d;   // panel is defined by the time this resolves
@@ -91,12 +89,10 @@ async function boot() {
       onCompany: (cik) => { if (profile) profile.open(cik); } }
   );
   updateShortlistCount();
-  ensureExcerpts();   // kick off the lazy excerpts load in the background right away
-  ensureScores();     // and the financial-quality scores bundle (Chapter E)
 
   const hero = $("hero"), readout = $("readout");
   let currentQuery = null; // {type:'node',idx} | {type:'vec',vec} — drives bulk-export similarity
-  const engine = new Constellation(cv, { nodes, neighbors, findings }, {
+  const engine = new Constellation(cv, { nodes, findings }, {
     onSelect: (f) => {
       if (engine.drift) closeDrift();   // a new finding clears any active drift trail
       hero.classList.add("is-hidden");
@@ -112,6 +108,12 @@ async function boot() {
       Promise.all([ensureExcerpts(), ensureScores()]).then(() => panel.render(f));
     },
   });
+  const neighborsReady = loadJSON("./data/neighbors.json");
+  neighborsReady.then((nb) => {
+    engine.setNeighbors(nb);
+    ensureExcerpts();   // then the excerpts in the background
+    ensureScores();     // and the financial-quality scores bundle (Chapter E)
+  }, loadFailed);
   const setHash = (v) => { try { history.replaceState(null, "", location.pathname + location.search + (v ? "#" + v : "")); } catch (e) {} };
   engine.setTip($("tip"), $("tipName"), $("tipMeta"));
   const paste = new PasteSearch(nodes);   // also powers the lazy embeddings used by compare / cohort / change detection
@@ -133,7 +135,7 @@ async function boot() {
   };
   // COMPANY PROFILE — unified two-pillar view; reached from any company name (panel) or #c=CIK
   profile = new Profile({
-    modal: $("profileModal"), body: $("profileBody"), setModal, nodes, neighbors, aaer, setHash, paste, openCompare,
+    modal: $("profileModal"), body: $("profileBody"), setModal, nodes, neighborsReady, aaer, setHash, paste, openCompare,
     onOpenFinding: (i) => engine.selectIndex(i),
     exporters: { downloadCSV, downloadXLSX, downloadText },
   });

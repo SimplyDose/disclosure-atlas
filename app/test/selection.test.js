@@ -66,6 +66,22 @@ test('a reverse neighbor score is usable without inventing a forward rank', () =
   assert.deepEqual(e.result.neighbors, []);
 });
 
+test('a selection made before the neighbor lists arrive is applied once they do', () => {
+  const e = engine(fixtureNodes, null, []);
+  assert.equal(e.selectPair(0, 2), true);
+  assert.equal(e.selectPair(0, 99), false);
+  assert.equal(e.result, undefined);
+  e.setNeighbors(fixtureNeighbors);
+  assert.deepEqual([e.result.query.idx, e.result.match.idx, e.result.matchRank], [0, 2, 2]);
+  assert.equal(e.edges.length, 2);
+
+  const closed = engine(fixtureNodes, null, []);
+  closed.selectIndex(0);
+  closed.closeFinding();
+  closed.setNeighbors(fixtureNeighbors);
+  assert.equal(closed.result, undefined);
+});
+
 test('invalid indices, self links, empty neighbor lists and empty pasted results are safe', () => {
   const e = engine(fixtureNodes, fixtureNeighbors, []);
   assert.equal(e.selectPair(-1, 0), false);

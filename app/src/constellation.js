@@ -20,7 +20,7 @@ export class Constellation {
   constructor(canvas, data, opts = {}) {
     this.canvas = canvas;
     this.nodes = data.nodes;
-    this.neighbors = data.neighbors; // by index: [[idx,score]...]
+    this.neighbors = null; this.edges = []; this._pending = null; // see setNeighbors
     this.findings = data.findings || [];
     this.onSelect = opts.onSelect || (() => {});
     this.reduced = matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -36,9 +36,15 @@ export class Constellation {
       n.ph = ((h >>> 10) % 6283) / 1000;          // twinkle phase
       n.r = n.e ? 2.4 : (1.2 + (n.b - 0.4) * 2.2); // radius
     }
-    this._buildEdges();
     this._bounds();
     this._init();
+  }
+
+  // by index: [[idx,score]...]. Arrives after the first paint; a selection made earlier is held until then.
+  setNeighbors(neighbors) {
+    this.neighbors = neighbors;
+    this._buildEdges();
+    if (this._pending) { const [qi, match] = this._pending; this._pending = null; this.selectIndex(qi, match); }
   }
 
   // edges: each node to its top-2 cross-company neighbors (deduped, undirected)
@@ -160,6 +166,7 @@ export class Constellation {
   selectIndex(qi, forceMatch = null) {
     if (!Number.isInteger(qi) || !this.nodes[qi]) return false;
     if (forceMatch != null && (!Number.isInteger(forceMatch) || !this.nodes[forceMatch])) return false;
+    if (!this.neighbors) { this._pending = [qi, forceMatch]; return true; }
     const nb = (this.neighbors[qi] || []).map(([j, s], idx) => ({ idx: j, rank: idx, score: s }));
     const match = forceMatch != null && forceMatch !== qi ? forceMatch : (nb[0]?.idx ?? qi);
     // A selected comparison may be outside top-K; keep the recorded ranking intact.
@@ -190,6 +197,7 @@ export class Constellation {
   // ---- selection: a virtual pasted query ----
   selectVirtual(neighborList, label, excerpt) {
     if (!neighborList.length) return false;
+    this._pending = null;
     // place a virtual node at the weighted centroid of its top neighbors
     let wx = 0, wy = 0, ws = 0;
     for (const [j, s] of neighborList.slice(0, 6)) { const m = this.nodes[j]; const w = Math.max(0.01, s); wx += m.x * w; wy += m.y * w; ws += w; }
@@ -207,7 +215,7 @@ export class Constellation {
   }
 
   setMatch(mi) { if (!this.sel || !this.sel.nb.some((n) => n.idx === mi)) return false; this.sel.match = mi; this.onSelect(this._finding()); return true; }
-  closeFinding() { this.sel = null; this.virtual = null; this._flyTo({ ...this.heroCam }, this.reduced ? 0 : 760); this._tip && (this._tip.style.opacity = "0"); }
+  closeFinding() { this._pending = null; this.sel = null; this.virtual = null; this._flyTo({ ...this.heroCam }, this.reduced ? 0 : 760); this._tip && (this._tip.style.opacity = "0"); }
 
   _finding() {
     const sel = this.sel; const m = this.nodes[sel.match];

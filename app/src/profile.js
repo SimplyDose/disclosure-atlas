@@ -22,7 +22,7 @@ function pctileOf(v, a) { if (!a.length) return null; let c = 0; for (const x of
 function ord(n) { const v = n % 100, s = ["th", "st", "nd", "rd"]; return n + (s[(v - 20) % 10] || s[v] || s[0]); }   // 1st/2nd/3rd/4th…
 
 export class Profile {
-  // deps: { modal, body, setModal, nodes, neighbors, aaer, onOpenFinding(idx), setHash, exporters:{downloadCSV,downloadXLSX,downloadText} }
+  // deps: { modal, body, setModal, nodes, neighborsReady, aaer, onOpenFinding(idx), setHash, exporters:{downloadCSV,downloadXLSX,downloadText} }
   constructor(deps) {
     Object.assign(this, deps);
     this.byCik = new Map();
@@ -37,7 +37,7 @@ export class Profile {
 
   open(cik) {
     if (!this.byCik.has(cik)) return false;
-    ensureScores().then(() => { this.cik = cik; this.selYear = null; this._render(); this.setModal(this.modal, true); this.body.scrollTop = 0; this.setHash("c=" + cik); });
+    Promise.all([this.neighborsReady, ensureScores()]).then(([neighbors]) => { this.neighbors = neighbors; this.cik = cik; this.selYear = null; this._render(); this.setModal(this.modal, true); this.body.scrollTop = 0; this.setHash("c=" + cik); });
     return true;
   }
   close() { this.setModal(this.modal, false); this.setHash(""); }
