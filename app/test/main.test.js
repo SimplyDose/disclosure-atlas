@@ -68,3 +68,10 @@ test('footnote-level exports carry the ticker the bundle has for a company', asy
   const col = headers.indexOf('ticker');
   assert.deepEqual(rows.map((r) => r[col]), ['', 'ONE', '']);
 });
+
+test('Enter in the search box does not also press the close button that gets focus', () => {
+  let stopped = false;
+  $('search').value = '0000000001';
+  $('search').dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { stopped = true; } });
+  assert.equal(stopped, true);
+});

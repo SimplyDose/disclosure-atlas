@@ -192,7 +192,7 @@ async function boot() {
   // search
   function runSearch() { const i = engine.findByText($("search").value); if (i >= 0) engine.selectIndex(i); }
   $("searchBtn").addEventListener("click", runSearch);
-  $("search").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
+  $("search").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runSearch(); } });   // or the same press clicks the newly focused close button
 
   // Presets open an existing featured pair with comparison notes.
   const firstByType = (t, enfPref) => {
